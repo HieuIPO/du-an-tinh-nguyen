@@ -1,0 +1,1 @@
+export default function Loading() { return <main className="standalone-state" role="status"><span className="pill">Đang tải</span><h1>Đang chuẩn bị nội dung…</h1><p>Vui lòng đợi trong giây lát.</p></main>; }

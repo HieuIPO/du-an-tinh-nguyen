@@ -1,0 +1,64 @@
+# Website tình nguyện sinh viên — Nhóm 2
+
+Khung dự án để Hiếu làm frontend và Hậu tiếp tục backend. Hiện có frontend chạy với dữ liệu mẫu, hai không gian SV/BTC, bộ layout/component, route và tài liệu hợp đồng. **Chưa có đăng nhập JWT/API/nghiệp vụ thật.**
+
+## Chạy frontend
+
+Cách nhanh trên máy đã chuẩn bị: mở PowerShell ở thư mục này, chạy `./Start-Frontend.ps1`. Script dùng Node portable của máy nếu có, không cài lại Node hoặc thay cấu hình hệ thống. Có thể chọn cổng khác: `./Start-Frontend.ps1 -Port 3100`.
+
+Cài Node **26.14.0** (xem `.nvmrc`). Từ thư mục này:
+
+```powershell
+cd frontend
+Copy-Item .env.example .env.local
+npm ci
+npm run dev
+```
+
+Mở http://127.0.0.1:3000, chọn “Xem giao diện Sinh viên” hoặc “Xem giao diện Ban tổ chức”. Không cần mật khẩu. Demo chỉ bật khi `NODE_ENV=development` và `DATA_MODE=mock`; production luôn từ chối cookie preview. Nếu cổng3000 bận, dùng URL Next in ra trên terminal.
+
+Thư mục `work/runtime-node` bên ngoài repo là Node portable của máy chuẩn bị, không cần gửi nhóm. Thành viên cài Node theo `.nvmrc`; npm/lockfile đi cùng code, không gửi `node_modules`.
+
+## Cấu trúc
+
+```text
+backend/
+  Domain/          # Hậu tạo project nghiệp vụ miền
+  Application/     # Use case/interface, phụ thuộc Domain
+  Infrastructure/  # EF, repository, dịch vụ cài interface
+  WebAPI/          # Controller, DI, auth, middleware
+frontend/
+  src/app/         # App Router: auth, SV, BTC, error/loading/404
+  src/components/  # Layout, menu, thẻ hoạt động, bảng, trạng thái
+  src/data/        # Dữ liệu mẫu, không phải dữ liệu Trường
+  src/lib/server/  # Session demo và adapter API server-only
+  src/types/       # DTO hợp đồng đề xuất
+  tests/           # Unit tests logic nền
+tests/backend/     # Hậu/Huy tạo test backend sau
+docs/              # Phạm vi khung, API, bàn giao và kiểm chứng
+global.json        # SDK .NET11.0.100 cho bước backend
+```
+
+## Kiểm tra
+
+```powershell
+cd frontend
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm run start` chạy bản production, **không có đăng nhập demo**. Trước khi triển khai phải hoàn tất xác thực JWT; không nới gate demo để thay cho auth thật.
+
+## Nhận việc tiếp
+
+- Hiếu giữ `src/app`, layout/component và CSS. Hân làm nhánh sửa UI nhỏ sau khi bản nền chạy.
+- Hậu đọc [bàn giao backend](docs/BAN_GIAO_BACKEND.md), tạo solution/project .NET11, auth/role và nghiệp vụ. Các thư mục BE hiện chỉ được giữ bằng `.gitkeep`, chưa có project C#.
+- Huy giữ EF/migration/seed, API hoạt động/thông báo/phản hồi/Excel/thống kê, hạ tầng.
+- Thịnh bổ sung script/test, không thay đổi hợp đồng hoặc seed chính.
+- `.env.local`, secret, `node_modules`, `.next` không đưa lên Git. Repo local có sẵn branch `chore/frontend-scaffold`, chưa có remote/push.
+
+Các nút ghi dữ liệu bị tắt có chủ ý. Các trang module còn lại là khung chờ triển khai; không tính là chức năng hoàn thành. Xem [phạm vi](docs/PHAM_VI_KHUNG.md) và [kiểm chứng](docs/walkthrough.md).
+
+Cấu hình ESLint10 dùng plugin trực tiếp để tránh peer legacy của config tổng hợp; xem [ghi chú tooling](docs/TOOLING.md).
