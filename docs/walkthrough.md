@@ -39,6 +39,6 @@ Preview cookie không ký là lựa chọn có giới hạn: chỉ chọn giao d
 
 ## Cần làm tiếp
 
-Hậu tạo solution/.csproj với SDK11.0.100 và auth/nghiệp vụ. Huy tạo EF/migration/seed/API hỗ trợ. Hiếu thay mock bằng service API, hoàn thiện form/thao tác. Chưa có đăng ký/duyệt/QR/Excel/phản hồi thật, database, Docker hoặc cloud deployment. Workflow được kiểm cấu hình, chưa chạy trên GitHub vì không có remote/push.
+Hậu tạo solution/.csproj với SDK11.0.100 và auth/nghiệp vụ. Huy tạo EF/migration/seed/API hỗ trợ. Hiếu thay mock bằng service API, hoàn thiện form/thao tác. Chưa có đăng ký/duyệt/QR/Excel/phản hồi thật, database, Docker hoặc cloud deployment. Khi đưa repo lên GitHub, trạng thái workflow từ GitHub Actions là bằng chứng riêng, không thay thế kiểm thử nghiệp vụ backend.
 
 Next config hiện dùng Node server thông thường để npm run build/start hoạt động. Khi Huy làm Docker có thể chuyển output standalone và chuẩn bị entry/copy static phù hợp; không chỉ đổi output rồi tiếp tục dùng entry cũ.

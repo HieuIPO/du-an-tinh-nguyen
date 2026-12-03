@@ -57,7 +57,9 @@ npm run build
 - Hậu đọc [bàn giao backend](docs/BAN_GIAO_BACKEND.md), tạo solution/project .NET11, auth/role và nghiệp vụ. Các thư mục BE hiện chỉ được giữ bằng `.gitkeep`, chưa có project C#.
 - Huy giữ EF/migration/seed, API hoạt động/thông báo/phản hồi/Excel/thống kê, hạ tầng.
 - Thịnh bổ sung script/test, không thay đổi hợp đồng hoặc seed chính.
-- `.env.local`, secret, `node_modules`, `.next` không đưa lên Git. Repo local có sẵn branch `chore/frontend-scaffold`, chưa có remote/push.
+- `.env.local`, secret, `node_modules`, `.next` không đưa lên Git. Repo nhóm: [HieuIPO/du-an-tinh-nguyen](https://github.com/HieuIPO/du-an-tinh-nguyen), nhánh chung `main`.
+
+Mỗi thành viên dùng nhánh riêng theo [hướng dẫn làm việc nhóm](docs/LAM_VIEC_NHOM.md), gửi Pull Request vào `main` để ghép. Frontend checks chạy khi push `main` hoặc khi mở/cập nhật Pull Request vào `main`.
 
 Các nút ghi dữ liệu bị tắt có chủ ý. Các trang module còn lại là khung chờ triển khai; không tính là chức năng hoàn thành. Xem [phạm vi](docs/PHAM_VI_KHUNG.md) và [kiểm chứng](docs/walkthrough.md).
 
