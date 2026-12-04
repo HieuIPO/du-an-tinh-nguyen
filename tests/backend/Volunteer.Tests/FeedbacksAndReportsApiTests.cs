@@ -217,4 +217,49 @@ public sealed class FeedbacksAndReportsApiTests
             $"/api/v1/activities/{VolunteerDbSeeder.ActivityGreenSundayId}/report");
         Assert.Equal(HttpStatusCode.Forbidden, crossOrgResp.StatusCode);
     }
+
+    [Fact]
+    public async Task SubmitFeedback_WhenManualPresentMarked_Returns201_And_CountsInReport()
+    {
+        await using var factory = new VolunteerWebApplicationFactory(seedWithVolunteerSeeder: true);
+        using var client = factory.CreateClient();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var regChi = ActivityRegistration.CreatePending(
+                VolunteerDbSeeder.ActivityLibrarySupportId,
+                VolunteerDbSeeder.StudentChiId,
+                DateTimeOffset.UtcNow.AddDays(-5));
+            regChi.Approve(VolunteerDbSeeder.OrganizerClbId, null, DateTimeOffset.UtcNow.AddDays(-4));
+            regChi.SetManualAttendance(
+                Volunteer.Domain.Enums.AttendanceStatus.Present,
+                DateTimeOffset.UtcNow.AddDays(-2));
+            regChi.FinalizeAttendanceAndHours(3.5m, null, DateTimeOffset.UtcNow.AddDays(-1));
+            db.ActivityRegistrations.Add(regChi);
+            await db.SaveChangesAsync();
+        }
+
+        var chiToken = VolunteerWebApplicationFactory.CreateJwtToken(VolunteerDbSeeder.StudentChiId, "student");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", chiToken);
+
+        var fbResp = await client.PostAsJsonAsync(
+            $"/api/v1/activities/{VolunteerDbSeeder.ActivityLibrarySupportId}/feedbacks",
+            new CreateFeedbackRequest(5, "Điểm danh thủ công vẫn gửi được đánh giá."));
+        Assert.Equal(HttpStatusCode.Created, fbResp.StatusCode);
+
+        var clbToken = VolunteerWebApplicationFactory.CreateJwtToken(
+            VolunteerDbSeeder.OrganizerClbId,
+            "organizer",
+            VolunteerDbSeeder.OrgCommunityClubId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", clbToken);
+
+        var report = await client.GetFromJsonAsync<ActivityReportDto>(
+            $"/api/v1/activities/{VolunteerDbSeeder.ActivityLibrarySupportId}/report");
+        Assert.NotNull(report);
+        Assert.Equal(2, report.ApprovedCount);
+        Assert.Equal(2, report.PresentCount); // Bình (QR) + Chi (manual)
+        Assert.Equal(0, report.AbsentCount);
+        Assert.Equal(7.0m, report.TotalHours);
+    }
 }

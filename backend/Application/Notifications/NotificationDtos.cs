@@ -14,3 +14,7 @@ public sealed record NotificationDto(
     bool IsRead,
     DateTimeOffset? ReadAt,
     DateTimeOffset CreatedAt);
+
+public sealed record NotificationUnreadCountResponse(int UnreadCount);
+
+public sealed record MarkAllNotificationsReadResponse(int MarkedCount);

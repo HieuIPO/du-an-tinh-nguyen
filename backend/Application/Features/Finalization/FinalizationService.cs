@@ -60,7 +60,7 @@ public sealed class FinalizationService(
             }
         }
 
-        var notifications = new List<(Guid RecipientUserId, string Title, string Message)>();
+        var notifications = new List<(Guid RecipientUserId, Guid ActivityId, NotificationType Type, string Title, string Message)>();
 
         var txResult = await transactionRunner.ExecuteWithActivityLockAsync(activityId, async ct =>
         {
@@ -160,6 +160,8 @@ public sealed class FinalizationService(
                     presentCount++;
                     notifications.Add((
                         registration.StudentId,
+                        activity.Id,
+                        NotificationType.ActivityFinalized,
                         "Đã chốt kết quả hoạt động",
                         $"Hoạt động \"{activity.Title}\" đã chốt kết quả: Có mặt ({hours} giờ tình nguyện)."));
                 }
@@ -168,6 +170,8 @@ public sealed class FinalizationService(
                     absentCount++;
                     notifications.Add((
                         registration.StudentId,
+                        activity.Id,
+                        NotificationType.ActivityFinalized,
                         "Đã chốt kết quả hoạt động",
                         $"Hoạt động \"{activity.Title}\" đã chốt kết quả: Vắng mặt (0 giờ tình nguyện)."));
                 }
@@ -190,7 +194,13 @@ public sealed class FinalizationService(
         {
             foreach (var item in notifications)
             {
-                await notificationService.SendAsync(item.RecipientUserId, item.Title, item.Message, cancellationToken);
+                await notificationService.SendAsync(
+                    item.RecipientUserId,
+                    item.ActivityId,
+                    item.Type,
+                    item.Title,
+                    item.Message,
+                    cancellationToken);
             }
         }
 

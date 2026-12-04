@@ -151,7 +151,7 @@ public sealed class RegistrationService(
             return Result<RegistrationResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy đơn đăng ký.", "Đơn đăng ký không tồn tại.");
         }
 
-        (Guid RecipientUserId, string Title, string Message)? pendingNotification = null;
+        (Guid RecipientUserId, Guid ActivityId, NotificationType Type, string Title, string Message)? pendingNotification = null;
 
         var txResult = await transactionRunner.ExecuteWithActivityLockAsync(lookup.ActivityId, async ct =>
         {
@@ -223,6 +223,8 @@ public sealed class RegistrationService(
                 registration.Approve(currentUser.UserId.Value, request.Reason, utcNow);
                 pendingNotification = (
                     registration.StudentId,
+                    activity.Id,
+                    NotificationType.RegistrationApproved,
                     "Đăng ký đã được duyệt",
                     $"Đơn đăng ký tham gia \"{activity.Title}\" của bạn đã được Ban tổ chức duyệt.");
             }
@@ -231,6 +233,8 @@ public sealed class RegistrationService(
                 registration.Reject(currentUser.UserId.Value, request.Reason!, utcNow);
                 pendingNotification = (
                     registration.StudentId,
+                    activity.Id,
+                    NotificationType.RegistrationRejected,
                     "Đăng ký bị từ chối",
                     $"Đơn đăng ký tham gia \"{activity.Title}\" bị từ chối. Lý do: {registration.DecisionReason}");
             }
@@ -243,6 +247,8 @@ public sealed class RegistrationService(
         {
             await notificationService.SendAsync(
                 pendingNotification.Value.RecipientUserId,
+                pendingNotification.Value.ActivityId,
+                pendingNotification.Value.Type,
                 pendingNotification.Value.Title,
                 pendingNotification.Value.Message,
                 cancellationToken);
