@@ -55,3 +55,28 @@ public sealed record ActivityDetailDto(
         ApprovedCount,
         ExpectedHours,
         Status);
+
+public sealed record CreateActivityRequest(
+    string Title,
+    string? Description,
+    string Category,
+    string Location,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,
+    DateTimeOffset RegistrationDeadline,
+    int Capacity,
+    decimal ExpectedHours,
+    string? Status = "draft");
+
+public sealed record UpdateActivityRequest(
+    string Title,
+    string? Description,
+    string Category,
+    string Location,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,
+    DateTimeOffset RegistrationDeadline,
+    int Capacity,
+    decimal ExpectedHours);
+
+public sealed record UpdateActivityStatusRequest(string Status);

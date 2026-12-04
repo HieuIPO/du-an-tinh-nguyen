@@ -38,7 +38,7 @@ services:
       ASPNETCORE_HTTP_PORTS: "8080"
       ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=${SQLSERVER_DB:-VolunteerPortalDb};User Id=sa;Password=${MSSQL_SA_PASSWORD:?Bat buoc khai bao MSSQL_SA_PASSWORD trong file .env};Encrypt=True;TrustServerCertificate=True"
       Jwt__Issuer: "${JWT_ISSUER:-Volunteer.WebAPI}"
-      Jwt__Audience: "${JWT_AUDIENCE:-Volunteer.Client}"
+      Jwt__Audience: "${JWT_AUDIENCE:-Volunteer.Frontend}"
       Jwt__SigningKey: "${JWT_SIGNING_KEY:?Bat buoc khai bao JWT_SIGNING_KEY toi thieu 32 ky tu trong file .env}"
       Database__AutoMigrateAndSeed: "${AUTO_MIGRATE_AND_SEED:-true}"
     ports:

@@ -8,7 +8,9 @@ namespace Volunteer.WebAPI.Controllers;
 [ApiController]
 [Route("api/v1/activities")]
 [Authorize]
-public sealed class ActivitiesController(IActivityQueryService activityQueryService) : ControllerBase
+public sealed class ActivitiesController(
+    IActivityQueryService activityQueryService,
+    IActivityManagementService activityManagementService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<ActivitySummaryDto>), StatusCodes.Status200OK)]
@@ -52,5 +54,63 @@ public sealed class ActivitiesController(IActivityQueryService activityQueryServ
 
         var detail = await activityQueryService.GetActivityByIdAsync(activityId, cancellationToken);
         return Ok(detail);
+    }
+
+    [HttpPost]
+    [Authorize(Policy = "OrganizerOnly")]
+    [ProducesResponseType(typeof(ActivityDetailDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ActivityDetailDto>> CreateActivity(
+        [FromBody] CreateActivityRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var created = await activityManagementService.CreateActivityAsync(request, cancellationToken);
+        return CreatedAtAction(nameof(GetActivityById), new { id = created.Id }, created);
+    }
+
+    [HttpPut("{id}")]
+    [Authorize(Policy = "OrganizerOnly")]
+    [ProducesResponseType(typeof(ActivityDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ActivityDetailDto>> UpdateActivity(
+        [FromRoute] string id,
+        [FromBody] UpdateActivityRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParse(id, out var activityId) || activityId == Guid.Empty)
+        {
+            throw new NotFoundAppException("Không tìm thấy hoạt động yêu cầu.");
+        }
+
+        var updated = await activityManagementService.UpdateActivityAsync(activityId, request, cancellationToken);
+        return Ok(updated);
+    }
+
+    [HttpPatch("{id}/status")]
+    [Authorize(Policy = "OrganizerOnly")]
+    [ProducesResponseType(typeof(ActivityDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ActivityDetailDto>> UpdateActivityStatus(
+        [FromRoute] string id,
+        [FromBody] UpdateActivityStatusRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParse(id, out var activityId) || activityId == Guid.Empty)
+        {
+            throw new NotFoundAppException("Không tìm thấy hoạt động yêu cầu.");
+        }
+
+        var updated = await activityManagementService.UpdateActivityStatusAsync(activityId, request, cancellationToken);
+        return Ok(updated);
     }
 }

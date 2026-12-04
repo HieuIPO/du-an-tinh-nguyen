@@ -144,4 +144,58 @@ public sealed class Activity : BaseEntity
         FinalizedByUserId = finalizedByUserId;
         Touch(utcNow);
     }
+
+    public void UpdateDetails(
+        string title,
+        string? description,
+        string category,
+        string location,
+        DateTimeOffset startsAt,
+        DateTimeOffset endsAt,
+        DateTimeOffset registrationDeadline,
+        int capacity,
+        decimal expectedHours,
+        DateTimeOffset utcNow)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        ArgumentException.ThrowIfNullOrWhiteSpace(category);
+        ArgumentException.ThrowIfNullOrWhiteSpace(location);
+        if (capacity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(capacity), "Sức chứa phải lớn hơn 0.");
+        }
+
+        if (expectedHours <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(expectedHours), "Số giờ dự kiến phải lớn hơn 0.");
+        }
+
+        if (endsAt <= startsAt)
+        {
+            throw new ArgumentException("Thời gian kết thúc phải sau thời gian bắt đầu.", nameof(endsAt));
+        }
+
+        Title = title.Trim();
+        Description = description?.Trim() ?? string.Empty;
+        Category = category.Trim();
+        Location = location.Trim();
+        StartsAt = startsAt;
+        EndsAt = endsAt;
+        RegistrationDeadline = registrationDeadline;
+        Capacity = capacity;
+        ExpectedHours = expectedHours;
+        RebuildSearchText();
+        Touch(utcNow);
+    }
+
+    public void ChangeStatus(ActivityStatus nextStatus, DateTimeOffset utcNow)
+    {
+        if (nextStatus == ActivityStatus.Completed)
+        {
+            throw new InvalidOperationException("Không thể chuyển trực tiếp sang trạng thái hoàn thành; vui lòng dùng thao tác chốt giờ.");
+        }
+
+        Status = nextStatus;
+        Touch(utcNow);
+    }
 }

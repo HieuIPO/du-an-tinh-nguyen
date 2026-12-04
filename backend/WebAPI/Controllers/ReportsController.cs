@@ -7,7 +7,9 @@ namespace Volunteer.WebAPI.Controllers;
 
 [ApiController]
 [Authorize]
-public sealed class ReportsController(IReportQueryService reportQueryService) : ControllerBase
+public sealed class ReportsController(
+    IReportQueryService reportQueryService,
+    IActivityExportService activityExportService) : ControllerBase
 {
     [HttpGet("/api/v1/activities/{id}/report")]
     [ProducesResponseType(typeof(ActivityReportDto), StatusCodes.Status200OK)]
@@ -37,5 +39,23 @@ public sealed class ReportsController(IReportQueryService reportQueryService) : 
     {
         var report = await reportQueryService.GetOrganizationReportAsync(cancellationToken);
         return Ok(report);
+    }
+
+    [HttpGet("/api/v1/activities/{id}/export")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ExportActivityReport(
+        [FromRoute] string id,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParse(id, out var activityId) || activityId == Guid.Empty)
+        {
+            throw new NotFoundAppException("Không tìm thấy hoạt động yêu cầu.");
+        }
+
+        var file = await activityExportService.ExportActivityReportXlsxAsync(activityId, cancellationToken);
+        return File(file.Content, file.ContentType, file.FileName);
     }
 }

@@ -156,26 +156,32 @@ internal sealed class ActivityTransactionRunner(ApplicationDbContext dbContext) 
     {
         if (dbContext.Database.IsRelational())
         {
-            await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-            try
+            var strategy = dbContext.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(async () =>
             {
-                var result = await action(cancellationToken);
-                if (result.IsSuccess)
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+                try
                 {
-                    await transaction.CommitAsync(cancellationToken);
+                    var result = await action(cancellationToken);
+                    if (result.IsSuccess)
+                    {
+                        await transaction.CommitAsync(cancellationToken);
+                    }
+                    else
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        dbContext.ChangeTracker.Clear();
+                    }
+
+                    return result;
                 }
-                else
+                catch
                 {
                     await transaction.RollbackAsync(cancellationToken);
+                    dbContext.ChangeTracker.Clear();
+                    throw;
                 }
-
-                return result;
-            }
-            catch
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                throw;
-            }
+            });
         }
 
         var semaphore = InMemoryLocks.GetOrAdd(activityId, _ => new SemaphoreSlim(1, 1));

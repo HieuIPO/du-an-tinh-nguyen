@@ -60,8 +60,10 @@ public static class DependencyInjection
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<INotificationInboxService, NotificationService>();
         services.AddScoped<IActivityQueryService, ActivityQueryService>();
+        services.AddScoped<IActivityManagementService, ActivityManagementService>();
         services.AddScoped<IFeedbackService, FeedbackService>();
         services.AddScoped<IReportQueryService, ReportQueryService>();
+        services.AddScoped<IActivityExportService, ActivityExportService>();
 
         return services;
     }

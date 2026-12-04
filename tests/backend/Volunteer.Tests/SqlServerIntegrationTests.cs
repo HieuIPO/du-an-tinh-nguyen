@@ -18,7 +18,12 @@ public sealed class SqlServerIntegrationTests
     public async Task SqlServer_FullDot1AndDot2Workflow_WorksEndToEndOnMsiInstance()
     {
         var dbName = $"VolunteerDb_Test_{Guid.NewGuid():N}";
-        var connectionString = $"Server=MSI\\MSSQLSERVER01;Database={dbName};Trusted_Connection=True;TrustServerCertificate=True;";
+        var sqlServer = Environment.GetEnvironmentVariable("VOLUNTEER_TEST_SQL_SERVER");
+        if (string.IsNullOrWhiteSpace(sqlServer))
+        {
+            sqlServer = @"MSI\MSSQLSERVER01";
+        }
+        var connectionString = $"Server={sqlServer};Database={dbName};Trusted_Connection=True;TrustServerCertificate=True;";
 
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -86,6 +91,16 @@ public sealed class SqlServerIntegrationTests
 
             var history = await studentClient.GetFromJsonAsync<StudentHistorySummaryResponse>("/api/v1/me/history");
             Assert.Equal(3m, history!.TotalConfirmedHours);
+
+            var notifResp = await studentClient.GetAsync("/api/v1/me/notifications");
+            Assert.Equal(HttpStatusCode.OK, notifResp.StatusCode);
+
+            var reportResp = await orgClient.GetAsync($"/api/v1/activities/{activityId}/report");
+            Assert.Equal(HttpStatusCode.OK, reportResp.StatusCode);
+
+            var exportResp = await orgClient.GetAsync($"/api/v1/activities/{activityId}/export");
+            Assert.Equal(HttpStatusCode.OK, exportResp.StatusCode);
+            Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", exportResp.Content.Headers.ContentType?.MediaType);
         }
         finally
         {

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Volunteer.Application.Abstractions;
 using Volunteer.Application.Activities;
@@ -17,6 +18,30 @@ namespace Volunteer.Tests;
 
 public sealed class CanonicalSchemaIntegrationTests
 {
+    [Fact]
+    public void SqlServerModel_GeneratesCanonicalDdl_WithoutDuplicateEntitiesOrApprovedCount()
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer("Server=localhost;Database=DesignCheckOnly;Trusted_Connection=True;TrustServerCertificate=True;")
+            .Options;
+
+        using var db = new ApplicationDbContext(options);
+        var ddl = db.Database.GenerateCreateScript();
+
+        Assert.Contains("CREATE TABLE [Organizations]", ddl);
+        Assert.Contains("CREATE TABLE [Users]", ddl);
+        Assert.Contains("CREATE TABLE [Activities]", ddl);
+        Assert.Contains("CREATE TABLE [ActivityRegistrations]", ddl);
+        Assert.Contains("CREATE TABLE [AttendanceSessions]", ddl);
+        Assert.Contains("CREATE TABLE [AttendanceAuditLogs]", ddl);
+        Assert.Contains("CREATE TABLE [Notifications]", ddl);
+        Assert.Contains("CREATE TABLE [ActivityFeedbacks]", ddl);
+        Assert.Contains("[SearchText]", ddl);
+
+        Assert.DoesNotContain("[AttendanceRecords]", ddl);
+        Assert.DoesNotContain("[ApprovedCount]", ddl);
+    }
+
     [Fact]
     public async Task CanonicalContainer_ResolvesAllIntegratedServices_WithRealNotificationsAndUnifiedSchema()
     {
