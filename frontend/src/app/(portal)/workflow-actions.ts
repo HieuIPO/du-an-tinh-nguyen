@@ -35,11 +35,12 @@ export async function changeRegistration(registrationId: string, status: "cancel
   const reason = typeof data.get("reason") === "string" ? (data.get("reason") as string).trim() : "";
   if (status === "rejected" && (reason.length < 3 || reason.length > 500)) return { error: "Lý do từ chối phải từ 3 đến 500 ký tự.", success: "" };
   try {
-    await fetchBackendJson<Registration>(registrationStatusPath(registrationId), (await getAccessToken()) ?? "", {
+    const updated = await fetchBackendJson<Registration>(registrationStatusPath(registrationId), (await getAccessToken()) ?? "", {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status, reason: reason || null }),
     });
     revalidatePath("/sinh-vien/dang-ky");
     revalidatePath("/ban-to-chuc/dang-ky");
+    if (updated?.activityId) revalidatePath(`/sinh-vien/hoat-dong/${updated.activityId}`);
     return { error: "", success: status === "cancelled" ? "Đã hủy đăng ký." : status === "approved" ? "Đã duyệt." : "Đã từ chối." };
   } catch (error) { return failed(error); }
 }
