@@ -7,7 +7,7 @@
 html { color-scheme: light; }
 body { margin: 0; background: var(--canvas); color: var(--ink); font: 15px/1.6 "Segoe UI", Arial, sans-serif; }
 a { color: inherit; text-decoration: none; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid #237cba; outline-offset: 3px; }
@@ -18,7 +18,8 @@ h2 { font-size: 20px; line-height: 1.4; letter-spacing: -.3px; }
 h3 { font-size: 17px; }
 small { display: block; color: var(--muted); font-size: 12px; }
 label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
-input, select { display: block; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #bdcbd2; border-radius: 8px; background: #fff; color: var(--ink); }
+input, select, textarea { display: block; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #bdcbd2; border-radius: 8px; background: #fff; color: var(--ink); }
+textarea { min-height: 120px; resize: vertical; }
 input::placeholder { color: #65757d; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 input:disabled { background: #f5f7f8; }

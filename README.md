@@ -1,6 +1,6 @@
 # Cổng hoạt động tình nguyện sinh viên — Nhóm 2
 
-Nhánh tích hợp `integration/backend-hieu` ghép backend Hậu/Huy và frontend Hiếu. Backend .NET 11 có một `ApplicationDbContext` cho xác thực, hoạt động, đăng ký, điểm danh, thông báo, phản hồi và báo cáo. Frontend Next.js 16 có các trang hai vai trò dùng API thật trong `DATA_MODE=api`; giao diện mẫu chỉ dành cho phát triển. **Đã kiểm tra source/build/unit tests và khởi động backend/frontend với SQLExpress database dùng một lần; kiểm thử end-to-end qua giao diện chưa chạy được vì công cụ Chrome DevTools chưa được cấp quyền điều hướng/nhấp trang.** Không xem đây là bản sẵn sàng triển khai production.
+Nhánh tích hợp `integration/backend-hieu` ghép backend Hậu/Huy và frontend Hiếu. Backend .NET 11 có một `ApplicationDbContext` cho xác thực, hoạt động, đăng ký, điểm danh, thông báo, phản hồi và báo cáo. Frontend Next.js 16 có các trang hai vai trò dùng API thật trong `DATA_MODE=api`; giao diện mẫu chỉ dành cho phát triển. **Đã build/test và kiểm thử một số luồng end-to-end qua giao diện `/browser` tích hợp với SQLExpress database dùng một lần.** Đã kiểm tra đăng nhập hai vai trò, phân quyền, hồ sơ, hoạt động, đăng ký/duyệt/từ chối, điểm danh QR thủ công, thông báo, phản hồi và tải XLSX. Chưa kiểm tra toàn bộ tình huống; không xem đây là bản sẵn sàng triển khai production.
 
 ## Chạy frontend
 
@@ -36,14 +36,12 @@ npm run build
 
 Backend: `dotnet build Volunteer.slnx -c Release` và `dotnet test Volunteer.slnx -c Release` (SQLExpress integration test cần chuỗi kết nối test riêng và máy có SQL Server; theo cấu hình CI/backend cuối cùng). Cả hai nhóm test phải chạy lại sau khi ghép nhánh. Không suy diễn camera điện thoại/HTTPS hay luồng API thật đã kiểm thử từ unit test. Docker Compose và `frontend/Dockerfile` mới được chuẩn bị ở mức nguồn; daemon Docker không hoạt động nên chưa build/run image thực tế.
 
-### Danh sách kiểm thử UI còn phải thực hiện
+### Kết quả kiểm thử UI và phần còn lại
 
-Khi bật quyền Chrome DevTools **điều hướng và tương tác**, khởi động backend trên SQLExpress database development **mới/rỗng, tên riêng**, dùng seeder trong `backend/Infrastructure/Persistence/Seed/VolunteerDbSeeder.cs`, rồi chạy frontend `DATA_MODE=api` trỏ tới backend. Trên trình duyệt kiểm tra:
+Dùng trình duyệt tích hợp `/browser` (Chrome DevTools MCP riêng hiện không cung cấp công cụ điều hướng/tương tác), khởi động backend trên SQLExpress database development **mới/rỗng, tên riêng**, dùng seeder trong `backend/Infrastructure/Persistence/Seed/VolunteerDbSeeder.cs`, rồi chạy frontend `DATA_MODE=api` trỏ tới backend. Phiên E2E ngày 04/12/2026 đã kiểm tra qua giao diện trên `http://127.0.0.1:3000` (desktop và 375px):
 
-- Đăng nhập sinh viên/BTC, hồ sơ, tìm kiếm/chi tiết, tạo và sửa hoạt động; từ chối truy cập sai vai trò/đơn vị.
-- Đăng ký → duyệt → điểm danh QR hoặc thủ công → chốt giờ → lịch sử; kiểm tra 409 khi thao tác sai trạng thái.
-- Thông báo/chuyển đã đọc, phản hồi điều kiện đủ/chưa đủ, báo cáo và tải XLSX; trạng thái rỗng/lỗi, chiều rộng điện thoại.
-- Gia hạn/đăng xuất khi access token hết hạn; thu hồi refresh token và cảnh báo đăng xuất cục bộ khi backend không xác nhận.
+- Đã đạt: đăng nhập SV/BTC, profile lưu và tải lại, tìm kiếm/chi tiết, tạo/sửa hoạt động, chặn sai vai trò và sửa hoạt động khác đơn vị; đăng ký → duyệt/từ chối → điểm danh QR bằng mã dự phòng hoặc thủ công; thông báo/chuyển đã đọc, lịch sử, phản hồi, báo cáo và tải XLSX (chỉ xác minh tải tệp, chưa kiểm tra nội dung workbook). Trạng thái rỗng, đầu vào đăng nhập/mã QR sai và giao diện 375px đã thử. Nút đăng ký sau thành công, nhãn đơn, bảng tổng quan đúng đơn vị, checklist hoạt động đã chốt và textarea đã sửa rồi kiểm lại bằng trình duyệt.
+- Giới hạn: hoạt động tương lai không thể chốt hợp lệ nên chưa kiểm tra chốt mới từ đầu đến cuối; hoạt động đã chốt sẵn chỉ xác minh khóa thao tác/lịch sử. Chưa thử nộp tạo tài khoản mới; chưa kiểm tra E2E hết hạn access token/gia hạn/đăng xuất khi backend từ chối thu hồi. Camera thiết bị thật chưa kiểm tra; `BarcodeDetector` không hỗ trợ trong webview, mã dự phòng nhập tay đã hoạt động. Chưa bao phủ mọi tình huống 401/403/409 qua UI; thông báo ngăn đăng ký trùng và guard thời gian đã xác minh.
 
 Camera thiết bị thật cần HTTPS/quyền camera/BarcodeDetector; nếu môi trường không có, đánh dấu **chưa kiểm chứng**, không dùng các kiểm thử giả lập để khẳng định camera hoạt động.
 

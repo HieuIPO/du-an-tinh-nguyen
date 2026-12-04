@@ -3,7 +3,7 @@ import { listActivities } from "@/lib/server/activities";
 import { fetchBackendJson, BackendError } from "@/lib/server/api-client";
 import { getAccessToken, isDemoMode, requireRole } from "@/lib/server/session";
 import { activityDetailPath } from "@/lib/activity-query";
-import { registrationListPath } from "@/lib/workflow-path";
+import { registrationListPath, registrationStatusLabel } from "@/lib/workflow-path";
 import { RegistrationDecision } from "@/components/registration-controls";
 import type { Activity, Registration } from "@/types/domain";
 
@@ -35,7 +35,7 @@ export default async function ReviewRegistrations({ searchParams }: { searchPara
       <form method="get" action="/ban-to-chuc/dang-ky" className="filter-bar"><input type="hidden" name="activitySearch" value={search} /><label htmlFor="activity">Hoạt động</label><select id="activity" name="activity" defaultValue={selected} required><option value="">Chọn hoạt động</option>{selectedActivity && !activities.items.some(item => item.id === selectedActivity?.id) && <option value={selectedActivity.id}>{selectedActivity.title}</option>}{activities.items.map(a => <option key={a.id} value={a.id}>{a.title}</option>)}</select><button className="button button-primary">Xem đơn</button></form>
       {activities.totalCount > activities.pageSize && <nav className="pagination" aria-label="Phân trang chọn hoạt động">{page > 1 && <Link href={pageHref(page - 1)}>Hoạt động trước</Link>}{page * activities.pageSize < activities.totalCount && <Link href={pageHref(page + 1)}>Hoạt động sau</Link>}</nav>}
       {error && <p role="alert" className="notice">{error}</p>}
-      {selected && !error && (rows.length ? rows.map(row => <article className="registration-row" key={row.id}><h2>{row.studentName}</h2><p>Mã sinh viên: {row.studentCode ?? "Không có"} · Trạng thái: {row.status}</p>{row.status === "pending" && !isDemoMode() && <div className="decision-actions"><RegistrationDecision registrationId={row.id} status="approved" label="Duyệt" /><RegistrationDecision registrationId={row.id} status="rejected" label="Từ chối" /></div>}</article>) : <p className="empty-state">Chưa có đơn đăng ký cho hoạt động này.</p>)}
+      {selected && !error && (rows.length ? rows.map(row => <article className="registration-row" key={row.id}><h2>{row.studentName}</h2><p>Mã sinh viên: {row.studentCode ?? "Không có"} · Trạng thái: {registrationStatusLabel(row.status)}</p>{row.status === "pending" && !isDemoMode() && <div className="decision-actions"><RegistrationDecision registrationId={row.id} status="approved" label="Duyệt" /><RegistrationDecision registrationId={row.id} status="rejected" label="Từ chối" /></div>}</article>) : <p className="empty-state">Chưa có đơn đăng ký cho hoạt động này.</p>)}
       {!selected && <p className="form-note">Chọn hoạt động để xem đơn. Nếu hoạt động không hiển thị, <Link href="/ban-to-chuc/hoat-dong">xem danh sách quản lý</Link>.</p>}
     </section></>;
 }

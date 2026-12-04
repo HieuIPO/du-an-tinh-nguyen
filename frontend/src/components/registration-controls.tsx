@@ -14,7 +14,7 @@ function Result({ state }: { state: WorkflowResult }) {
 }
 export function ActivityRegisterButton({ activityId }: { activityId: string }) {
   const [state, action] = useActionState(registerForActivity.bind(null, activityId), initial);
-  return <form action={action}><Submit>Đăng ký tham gia</Submit><Result state={state} /></form>;
+  return <form action={action}>{!state.success && <Submit>Đăng ký tham gia</Submit>}<Result state={state} /></form>;
 }
 export function RegistrationDecision({ registrationId, status, label }: { registrationId: string; status: "cancelled" | "approved" | "rejected"; label: string }) {
   const [state, action] = useActionState(changeRegistration.bind(null, registrationId, status), initial);

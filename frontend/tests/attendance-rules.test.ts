@@ -181,6 +181,9 @@ test("evaluateFinalizationReadiness checks status, start time, open QR sessions,
   });
   assert.equal(completed.canFinalize, false);
   assert.equal(completed.blockingReasons.length, 1);
+  assert.deepEqual(completed.checks.find(check => check.id === "status"), {
+    id: "status", label: "Trạng thái hoạt động", passed: true, detail: "Đã chốt kết quả",
+  });
 });
 
 test("attendanceStatusLabel and formatQrCameraError return readable Vietnamese messages", () => {

@@ -225,7 +225,7 @@ export function evaluateFinalizationReadiness(input: {
     {
       id: "status",
       label: "Trạng thái hoạt động",
-      passed: isEligibleStatus,
+      passed: isEligibleStatus || isCompleted,
       detail: isCompleted
         ? "Đã chốt kết quả"
         : isEligibleStatus
