@@ -80,10 +80,18 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .status-open { background: #e5f3eb; color: #1e6540; }
 .status-closed { background: #fff1db; color: #805511; }
 .status-completed { background: #e9edf1; color: #42545f; }
+.status-draft { background: #edf1f4; color: #445b68; }
+.status-cancelled { background: #f7e9e9; color: #813a3a; }
 .panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 24px; margin-bottom: 24px; min-width: 0; }
 .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .section-heading h2 { margin: 0; font-size: 18px; }
 .table-scroll { overflow-x: auto; }
+.pagination { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; margin: 16px 0 24px; }
+.item-stack { display: grid; gap: 16px; }
+.decision-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.decision-form { display: grid; gap: 8px; max-width: 320px; }
+.registration-row { border-top: 1px solid var(--line); padding: 18px 0; }
+.registration-row h2 { margin: 0; font-size: 16px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; min-width: 620px; }
 th { font-size: 11px; color: #596d78; font-weight: 650; background: #f5f8f9; }
 th, td { padding: 14px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
