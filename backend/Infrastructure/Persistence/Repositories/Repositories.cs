@@ -1,5 +1,8 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Volunteer.Application.Abstractions;
+using Volunteer.Application.Common;
 using Volunteer.Domain.Entities;
 
 namespace Volunteer.Infrastructure.Persistence.Repositories;
@@ -36,6 +39,8 @@ internal sealed class UserRepository(ApplicationDbContext dbContext) : IUserRepo
 
 internal sealed class RefreshTokenRepository(ApplicationDbContext dbContext) : IRefreshTokenRepository
 {
+    private static readonly SemaphoreSlim InMemoryRotateLock = new(1, 1);
+
     public Task<RefreshToken?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default)
         => dbContext.RefreshTokens
             .Include(rt => rt.User)
@@ -54,10 +59,175 @@ internal sealed class RefreshTokenRepository(ApplicationDbContext dbContext) : I
 
     public async Task AddAsync(RefreshToken refreshToken, CancellationToken cancellationToken = default)
         => await dbContext.RefreshTokens.AddAsync(refreshToken, cancellationToken);
+
+    public async Task<RefreshTokenRotationResult> TryRotateAsync(
+        string incomingTokenHash,
+        string nextTokenHash,
+        DateTimeOffset nextExpiresAt,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.IsRelational())
+        {
+            var strategy = dbContext.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(async () =>
+            {
+                dbContext.ChangeTracker.Clear();
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+                try
+                {
+                    var existing = await dbContext.RefreshTokens
+                        .AsNoTracking()
+                        .Include(rt => rt.User)
+                        .ThenInclude(u => u.Organization)
+                        .FirstOrDefaultAsync(rt => rt.TokenHash == incomingTokenHash, cancellationToken);
+
+                    if (existing is null)
+                    {
+                        await transaction.CommitAsync(cancellationToken);
+                        return new RefreshTokenRotationResult(RefreshTokenRotationStatus.NotFound, null);
+                    }
+
+                    if (existing.IsRevoked)
+                    {
+                        await RevokeFamilySqlAsync(existing.FamilyId, utcNow, "TokenReuseDetected", cancellationToken);
+                        await transaction.CommitAsync(cancellationToken);
+                        return new RefreshTokenRotationResult(RefreshTokenRotationStatus.AlreadyRevoked, null);
+                    }
+
+                    if (existing.IsExpired(utcNow) || !existing.User.IsActive)
+                    {
+                        await dbContext.RefreshTokens
+                            .Where(rt => rt.Id == existing.Id && rt.RevokedAt == null)
+                            .ExecuteUpdateAsync(setters => setters
+                                .SetProperty(rt => rt.RevokedAt, utcNow)
+                                .SetProperty(rt => rt.RevokedReason, "ExpiredOrInactiveUser")
+                                .SetProperty(rt => rt.UpdatedAt, utcNow), cancellationToken);
+                        await transaction.CommitAsync(cancellationToken);
+                        return new RefreshTokenRotationResult(RefreshTokenRotationStatus.ExpiredOrInactiveUser, null);
+                    }
+
+                    // Cập nhật điều kiện RevokedAt IS NULL để bảo đảm chỉ duy nhất một request đồng thời xoay vòng thành công.
+                    var claimedRows = await dbContext.RefreshTokens
+                        .Where(rt => rt.Id == existing.Id && rt.RevokedAt == null)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(rt => rt.RevokedAt, utcNow)
+                            .SetProperty(rt => rt.RevokedReason, "Rotated")
+                            .SetProperty(rt => rt.ReplacedByTokenHash, nextTokenHash)
+                            .SetProperty(rt => rt.UpdatedAt, utcNow), cancellationToken);
+
+                    if (claimedRows == 0)
+                    {
+                        await RevokeFamilySqlAsync(existing.FamilyId, utcNow, "TokenReuseDetected", cancellationToken);
+                        await transaction.CommitAsync(cancellationToken);
+                        return new RefreshTokenRotationResult(RefreshTokenRotationStatus.AlreadyRevoked, null);
+                    }
+
+                    var nextToken = RefreshToken.Issue(
+                        existing.UserId,
+                        nextTokenHash,
+                        existing.FamilyId,
+                        nextExpiresAt,
+                        utcNow);
+
+                    await dbContext.RefreshTokens.AddAsync(nextToken, cancellationToken);
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+
+                    return new RefreshTokenRotationResult(RefreshTokenRotationStatus.Rotated, existing.User);
+                }
+                catch
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    dbContext.ChangeTracker.Clear();
+                    throw;
+                }
+            });
+        }
+
+        await InMemoryRotateLock.WaitAsync(cancellationToken);
+        try
+        {
+            dbContext.ChangeTracker.Clear();
+            var existing = await GetByTokenHashAsync(incomingTokenHash, cancellationToken);
+            if (existing is null)
+            {
+                return new RefreshTokenRotationResult(RefreshTokenRotationStatus.NotFound, null);
+            }
+
+            if (existing.IsRevoked)
+            {
+                var activeFamily = await GetActiveByFamilyIdAsync(existing.FamilyId, cancellationToken);
+                foreach (var token in activeFamily)
+                {
+                    token.Revoke(utcNow, "TokenReuseDetected");
+                }
+
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return new RefreshTokenRotationResult(RefreshTokenRotationStatus.AlreadyRevoked, null);
+            }
+
+            if (existing.IsExpired(utcNow) || !existing.User.IsActive)
+            {
+                existing.Revoke(utcNow, "ExpiredOrInactiveUser");
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return new RefreshTokenRotationResult(RefreshTokenRotationStatus.ExpiredOrInactiveUser, null);
+            }
+
+            existing.Revoke(utcNow, "Rotated", nextTokenHash);
+            var nextToken = RefreshToken.Issue(
+                existing.UserId,
+                nextTokenHash,
+                existing.FamilyId,
+                nextExpiresAt,
+                utcNow);
+            await dbContext.RefreshTokens.AddAsync(nextToken, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            return new RefreshTokenRotationResult(RefreshTokenRotationStatus.Rotated, existing.User);
+        }
+        finally
+        {
+            InMemoryRotateLock.Release();
+        }
+    }
+
+    private Task RevokeFamilySqlAsync(Guid familyId, DateTimeOffset utcNow, string reason, CancellationToken cancellationToken)
+        => dbContext.RefreshTokens
+            .Where(rt => rt.FamilyId == familyId && rt.RevokedAt == null)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(rt => rt.RevokedAt, utcNow)
+                .SetProperty(rt => rt.RevokedReason, reason)
+                .SetProperty(rt => rt.UpdatedAt, utcNow), cancellationToken);
 }
 
 internal sealed class UnitOfWork(ApplicationDbContext dbContext) : IUnitOfWork
 {
-    public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
-        => dbContext.SaveChangesAsync(cancellationToken);
+    public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (TryGetSqlUniqueViolationMessage(ex, out var hint))
+        {
+            dbContext.ChangeTracker.Clear();
+            throw new UniqueConstraintException("Dữ liệu bị trùng với bản ghi hiện có.", hint);
+        }
+    }
+
+    private static bool TryGetSqlUniqueViolationMessage(DbUpdateException ex, out string? hint)
+    {
+        for (Exception? current = ex.InnerException; current is not null; current = current.InnerException)
+        {
+            if (current is SqlException sqlEx && sqlEx.Number is 2601 or 2627)
+            {
+                hint = sqlEx.Message;
+                return true;
+            }
+        }
+
+        hint = null;
+        return false;
+    }
 }

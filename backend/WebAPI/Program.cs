@@ -157,11 +157,19 @@ var authPermitLimit = builder.Configuration.GetValue<int?>("RateLimiting:AuthPer
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("auth", limiter =>
+    options.AddPolicy("auth", httpContext =>
     {
-        limiter.PermitLimit = authPermitLimit;
-        limiter.Window = TimeSpan.FromMinutes(1);
-        limiter.QueueLimit = 0;
+        // Phân vùng theo RemoteIpAddress trực tiếp thay vì đọc X-Forwarded-For thô để tránh giả mạo header vượt giới hạn.
+        var partitionKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = authPermitLimit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
     });
 });
 
@@ -177,39 +185,58 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-if ((app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
-    && app.Configuration.GetValue<bool>("SeedDevData"))
+if (!app.Environment.IsProduction())
 {
-    await using var scope = app.Services.CreateAsyncScope();
-    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
-    var dateTimeProvider = scope.ServiceProvider.GetRequiredService<IDateTimeProvider>();
-    await DevDataSeeder.SeedDevelopmentAsync(dbContext, passwordHasher, dateTimeProvider);
-}
-else if (!app.Environment.IsProduction()
-    && app.Configuration.GetValue<bool>("Database:AutoMigrateAndSeed"))
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    if (dbContext.Database.IsRelational())
+    var autoMigrateAndSeed = app.Configuration.GetValue<bool>("Database:AutoMigrateAndSeed");
+    var seedDevData = (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+        && app.Configuration.GetValue<bool>("SeedDevData");
+
+    if (autoMigrateAndSeed && seedDevData)
     {
-        if (dbContext.Database.GetMigrations().Any())
+        app.Logger.LogWarning(
+            "Both Database:AutoMigrateAndSeed and SeedDevData are enabled; Database:AutoMigrateAndSeed (VolunteerDbSeeder) takes precedence.");
+    }
+
+    if (autoMigrateAndSeed)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        if (dbContext.Database.IsRelational())
         {
-            await dbContext.Database.MigrateAsync();
+            if (dbContext.Database.GetMigrations().Any())
+            {
+                await dbContext.Database.MigrateAsync();
+            }
+            else
+            {
+                await dbContext.Database.EnsureCreatedAsync();
+            }
         }
         else
         {
             await dbContext.Database.EnsureCreatedAsync();
         }
-    }
-    else
-    {
-        await dbContext.Database.EnsureCreatedAsync();
-    }
 
-    var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
-    var dateTimeProvider = scope.ServiceProvider.GetRequiredService<IDateTimeProvider>();
-    await VolunteerDbSeeder.SeedAsync(dbContext, passwordHasher, dateTimeProvider);
+        if (await dbContext.Organizations.AnyAsync())
+        {
+            app.Logger.LogInformation(
+                "Database already contains seeded organizations; skipping VolunteerDbSeeder.");
+        }
+        else
+        {
+            var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+            var dateTimeProvider = scope.ServiceProvider.GetRequiredService<IDateTimeProvider>();
+            await VolunteerDbSeeder.SeedAsync(dbContext, passwordHasher, dateTimeProvider);
+        }
+    }
+    else if (seedDevData)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+        var dateTimeProvider = scope.ServiceProvider.GetRequiredService<IDateTimeProvider>();
+        await DevDataSeeder.SeedDevelopmentAsync(dbContext, passwordHasher, dateTimeProvider);
+    }
 }
 
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))

@@ -20,9 +20,11 @@ Không lưu mật khẩu hoặc khóa ký thật trong `appsettings.json` hay đ
 | `Jwt__SigningKey` | `JWT_SIGNING_KEY` | Có (tối thiểu 32 byte) | Khóa bí mật ký và xác minh JWT (fail-closed nếu thiếu/ngắn) |
 | `Jwt__Issuer` | `JWT_ISSUER` | Không (mặc định `Volunteer.WebAPI`) | Định danh bên phát hành token |
 | `Jwt__Audience` | `JWT_AUDIENCE` | Không (mặc định `Volunteer.Frontend`) | Định danh đối tượng nhận token |
-| `SeedDevData` | — | Không (`false`) | Nạp dữ liệu mẫu `DevDataSeeder` ở Development/Testing |
-| `Database__AutoMigrateAndSeed` | `AUTO_MIGRATE_AND_SEED` | Không (`false`) | Tự cập nhật schema và nạp `VolunteerDbSeeder` khi không phải Production |
+| `SeedDevData` | `SEED_DEV_DATA` | Không (`false`) | Nạp dữ liệu mẫu thu gọn `DevDataSeeder` ở Development/Testing khi `Database__AutoMigrateAndSeed=false` |
+| `Database__AutoMigrateAndSeed` | `AUTO_MIGRATE_AND_SEED` | Không (`false`, mặc định `true` ở Development/Compose) | Ưu tiên hơn `SeedDevData`: tự `Migrate`/`EnsureCreated` và nạp `VolunteerDbSeeder` khi không phải Production (nếu DB chưa có dữ liệu `Organizations`) |
 | `ASPNETCORE_ENVIRONMENT` | `ASPNETCORE_ENVIRONMENT` | Không | `Development` / `Staging` / `Production` |
+
+> **Lưu ý về EF Core Migrations & Production:** Ở môi trường ngoại tuyến / bị chặn TLS tới NuGet (`NU1301`), không cài được `dotnet-ef` 11.0.0 để sinh thư mục `Migrations/`. Khi `ASPNETCORE_ENVIRONMENT=Production`, backend **không** tự chạy `EnsureCreated` hay `AutoMigrateAndSeed`; cần sinh migration bằng `dotnet-ef` 11 trên máy có kết nối NuGet hợp lệ trước khi triển khai Production. Trong Development/Testing trên SQL Server Express cục bộ, có thể chạy trực tiếp với tên DB dùng một lần bằng biến môi trường `ConnectionStrings__DefaultConnection` và `Database__AutoMigrateAndSeed=true`, `SeedDevData=false`.
 
 ## 3. Chạy và kiểm thử trên máy
 

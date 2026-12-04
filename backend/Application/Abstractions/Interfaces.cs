@@ -83,18 +83,43 @@ public interface IUserRepository
     Task AddAsync(User user, CancellationToken cancellationToken = default);
 }
 
+public enum RefreshTokenRotationStatus
+{
+    NotFound,
+    AlreadyRevoked,
+    ExpiredOrInactiveUser,
+    Rotated
+}
+
+public sealed record RefreshTokenRotationResult(
+    RefreshTokenRotationStatus Status,
+    User? User);
+
 public interface IRefreshTokenRepository
 {
     Task<RefreshToken?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<RefreshToken>> GetActiveByFamilyIdAsync(Guid familyId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<RefreshToken>> GetActiveByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
     Task AddAsync(RefreshToken refreshToken, CancellationToken cancellationToken = default);
+    Task<RefreshTokenRotationResult> TryRotateAsync(
+        string incomingTokenHash,
+        string nextTokenHash,
+        DateTimeOffset nextExpiresAt,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IUnitOfWork
 {
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
+
+public sealed record NotificationDispatchItem(
+    Guid RecipientUserId,
+    Guid? ActivityId,
+    NotificationType Type,
+    string Title,
+    string Message);
 
 /// <summary>
 /// Hợp đồng dịch vụ thông báo in-process giữa module nghiệp vụ (duyệt/chốt giờ) và module Thông báo.
@@ -111,4 +136,20 @@ public interface INotificationService
         string message,
         CancellationToken cancellationToken = default)
         => SendAsync(recipientUserId, title, message, cancellationToken);
+
+    async Task SendBatchAsync(
+        IReadOnlyCollection<NotificationDispatchItem> messages,
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var item in messages)
+        {
+            await SendAsync(
+                item.RecipientUserId,
+                item.ActivityId,
+                item.Type,
+                item.Title,
+                item.Message,
+                cancellationToken);
+        }
+    }
 }

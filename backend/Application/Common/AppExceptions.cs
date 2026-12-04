@@ -19,5 +19,11 @@ public sealed class ForbiddenAppException(string detail)
 public sealed class NotFoundAppException(string detail)
     : AppException("Không tìm thấy tài nguyên.", detail, 404);
 
-public sealed class ConflictAppException(string detail)
+public class ConflictAppException(string detail)
     : AppException("Xung đột dữ liệu nghiệp vụ.", detail, 409);
+
+public sealed class UniqueConstraintException(string detail, string? constraintHint = null)
+    : ConflictAppException(detail)
+{
+    public string? ConstraintHint { get; } = constraintHint;
+}

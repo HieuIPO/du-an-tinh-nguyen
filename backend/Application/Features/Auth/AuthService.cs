@@ -95,7 +95,26 @@ public sealed class AuthService(
         student.ChangePassword(passwordHash, utcNow);
 
         await userRepository.AddAsync(student, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (UniqueConstraintException ex)
+        {
+            if (ex.ConstraintHint?.Contains("NormalizedStudentCode", StringComparison.OrdinalIgnoreCase) == true
+                || await userRepository.ExistsByNormalizedStudentCodeAsync(normalizedStudentCode, cancellationToken))
+            {
+                return Result<RegisteredUserResponse>.Failure(
+                    ErrorKind.Conflict,
+                    "Mã sinh viên đã tồn tại.",
+                    "Mã sinh viên này đã được đăng ký tài khoản.");
+            }
+
+            return Result<RegisteredUserResponse>.Failure(
+                ErrorKind.Conflict,
+                "Email đã được sử dụng.",
+                "Địa chỉ email này đã tồn tại trong hệ thống.");
+        }
 
         return Result<RegisteredUserResponse>.Success(new RegisteredUserResponse(
             student.Id.ToString(),
@@ -151,49 +170,40 @@ public sealed class AuthService(
 
         var utcNow = dateTimeProvider.UtcNow;
         var incomingHash = jwtTokenService.HashRefreshToken(request.RefreshToken.Trim());
-        var existingToken = await refreshTokenRepository.GetByTokenHashAsync(incomingHash, cancellationToken);
+        var rawNextToken = jwtTokenService.GenerateRefreshTokenValue();
+        var nextRefreshTokenHash = jwtTokenService.HashRefreshToken(rawNextToken);
+        var nextExpiresAt = utcNow.Add(jwtTokenService.RefreshTokenLifetime);
 
-        if (existingToken is null)
+        var rotation = await refreshTokenRepository.TryRotateAsync(
+            incomingHash,
+            nextRefreshTokenHash,
+            nextExpiresAt,
+            utcNow,
+            cancellationToken);
+
+        return rotation.Status switch
         {
-            return Result<AuthTokensResponse>.Failure(
+            RefreshTokenRotationStatus.NotFound => Result<AuthTokensResponse>.Failure(
                 ErrorKind.Unauthorized,
                 "Phiên làm việc không hợp lệ.",
-                "Refresh token không tồn tại hoặc đã hết hiệu lực.");
-        }
-
-        if (existingToken.IsRevoked)
-        {
-            // Phát hiện dùng lại refresh token đã xoay vòng -> thu hồi toàn bộ chuỗi cùng FamilyId.
-            await RevokeFamilyTokensAsync(existingToken.FamilyId, utcNow, "TokenReuseDetected", cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-
-            return Result<AuthTokensResponse>.Failure(
+                "Refresh token không tồn tại hoặc đã hết hiệu lực."),
+            RefreshTokenRotationStatus.AlreadyRevoked => Result<AuthTokensResponse>.Failure(
                 ErrorKind.Unauthorized,
                 "Phiên làm việc đã bị thu hồi.",
-                "Refresh token đã được sử dụng trước đó. Vui lòng đăng nhập lại.");
-        }
-
-        if (existingToken.IsExpired(utcNow) || !existingToken.User.IsActive)
-        {
-            existingToken.Revoke(utcNow, "ExpiredOrInactiveUser");
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-
-            return Result<AuthTokensResponse>.Failure(
+                "Refresh token đã được sử dụng trước đó. Vui lòng đăng nhập lại."),
+            RefreshTokenRotationStatus.ExpiredOrInactiveUser => Result<AuthTokensResponse>.Failure(
                 ErrorKind.Unauthorized,
                 "Phiên làm việc đã hết hạn.",
-                "Vui lòng đăng nhập lại.");
-        }
+                "Vui lòng đăng nhập lại."),
+            _ => Result<AuthTokensResponse>.Success(
+                BuildRotatedTokenResponse(rotation.User!, rawNextToken, utcNow))
+        };
+    }
 
-        var nextTokens = await IssueTokenPairAsync(
-            existingToken.User,
-            existingToken.FamilyId,
-            cancellationToken,
-            out var nextRefreshTokenHash);
-
-        existingToken.Revoke(utcNow, "Rotated", nextRefreshTokenHash);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return Result<AuthTokensResponse>.Success(nextTokens);
+    private AuthTokensResponse BuildRotatedTokenResponse(User user, string rawRefreshToken, DateTimeOffset utcNow)
+    {
+        var accessToken = jwtTokenService.GenerateAccessToken(user, utcNow);
+        return new AuthTokensResponse(accessToken.Token, rawRefreshToken, accessToken.ExpiresAt);
     }
 
     public async Task<Result> LogoutAsync(LogoutRequest request, CancellationToken cancellationToken = default)

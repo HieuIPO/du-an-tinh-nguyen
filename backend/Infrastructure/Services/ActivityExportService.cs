@@ -312,7 +312,7 @@ public sealed class ActivityExportService(
         return name.ToString();
     }
 
-    private static string SanitizeSpreadsheetText(string? raw)
+    internal static string SanitizeSpreadsheetText(string? raw)
     {
         if (string.IsNullOrEmpty(raw))
         {
@@ -329,7 +329,18 @@ public sealed class ActivityExportService(
         }
 
         var safe = filtered.ToString();
-        if (safe.Length > 0 && safe[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+        if (safe.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (safe[0] is '=' or '+' or '-' or '@' or '\t' or '\r' or '\n')
+        {
+            return "'" + safe;
+        }
+
+        var trimmedStart = safe.TrimStart();
+        if (trimmedStart.Length > 0 && trimmedStart[0] is '=' or '+' or '-' or '@')
         {
             return "'" + safe;
         }

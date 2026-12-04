@@ -11,6 +11,7 @@ public interface IActivityRepository
 
 public interface IRegistrationRepository
 {
+    Task<Guid?> GetActivityIdByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<ActivityRegistration?> GetByIdAsync(Guid id, bool includeActivityAndStudent = false, CancellationToken cancellationToken = default);
     Task<ActivityRegistration?> GetByActivityAndStudentAsync(Guid activityId, Guid studentId, CancellationToken cancellationToken = default);
     Task<int> CountOccupiedSlotsAsync(Guid activityId, CancellationToken cancellationToken = default);
@@ -24,6 +25,8 @@ public interface IRegistrationRepository
 
 public interface IAttendanceSessionRepository
 {
+    Task<Guid?> GetActivityIdByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<Guid?> GetActivityIdByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default);
     Task<AttendanceSession?> GetByIdAsync(Guid id, bool includeActivity = false, CancellationToken cancellationToken = default);
     Task<AttendanceSession?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AttendanceSession>> GetUnclosedByActivityIdAsync(Guid activityId, CancellationToken cancellationToken = default);

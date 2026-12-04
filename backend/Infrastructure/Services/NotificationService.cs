@@ -30,26 +30,51 @@ public sealed class NotificationService(
         string message,
         CancellationToken cancellationToken = default)
     {
-        if (recipientUserId == Guid.Empty)
-        {
-            throw new ValidationAppException("Mã người nhận thông báo không hợp lệ.");
-        }
-
-        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(message))
-        {
-            throw new ValidationAppException("Tiêu đề và nội dung thông báo không được để trống.");
-        }
-
-        var notification = Notification.Create(
-            recipientUserId,
-            activityId,
-            type,
-            title,
-            message,
+        var notification = BuildValidatedNotification(
+            new NotificationDispatchItem(recipientUserId, activityId, type, title, message),
             dateTimeProvider.UtcNow);
 
         dbContext.Notifications.Add(notification);
         await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task SendBatchAsync(
+        IReadOnlyCollection<NotificationDispatchItem> messages,
+        CancellationToken cancellationToken = default)
+    {
+        if (messages.Count == 0)
+        {
+            return;
+        }
+
+        var utcNow = dateTimeProvider.UtcNow;
+        var entities = messages
+            .Select(item => BuildValidatedNotification(item, utcNow))
+            .ToList();
+
+        await dbContext.Notifications.AddRangeAsync(entities, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private static Notification BuildValidatedNotification(NotificationDispatchItem item, DateTimeOffset utcNow)
+    {
+        if (item.RecipientUserId == Guid.Empty)
+        {
+            throw new ValidationAppException("Mã người nhận thông báo không hợp lệ.");
+        }
+
+        if (string.IsNullOrWhiteSpace(item.Title) || string.IsNullOrWhiteSpace(item.Message))
+        {
+            throw new ValidationAppException("Tiêu đề và nội dung thông báo không được để trống.");
+        }
+
+        return Notification.Create(
+            item.RecipientUserId,
+            item.ActivityId,
+            item.Type,
+            item.Title,
+            item.Message,
+            utcNow);
     }
 
     public async Task<NotificationDto> NotifyRegistrationReviewedAsync(

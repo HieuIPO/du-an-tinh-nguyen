@@ -144,18 +144,27 @@ public sealed class RegistrationService(
                     $"Khi từ chối đăng ký phải nhập lý do từ {MinRejectReasonLength} đến {MaxRejectReasonLength} ký tự.");
             }
         }
+        else if (normalizedStatus == "approved")
+        {
+            var note = request.Reason?.Trim();
+            if (!string.IsNullOrEmpty(note) && note.Length > MaxRejectReasonLength)
+            {
+                return Result<RegistrationResponse>.Failure(
+                    ErrorKind.Validation,
+                    "Ghi chú duyệt quá dài.",
+                    $"Ghi chú duyệt không được vượt quá {MaxRejectReasonLength} ký tự.");
+            }
+        }
 
-        var lookup = await registrationRepository.GetByIdAsync(registrationId, includeActivityAndStudent: false, cancellationToken);
-        if (lookup is null)
+        var activityId = await registrationRepository.GetActivityIdByIdAsync(registrationId, cancellationToken);
+        if (!activityId.HasValue)
         {
             return Result<RegistrationResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy đơn đăng ký.", "Đơn đăng ký không tồn tại.");
         }
 
-        (Guid RecipientUserId, Guid ActivityId, NotificationType Type, string Title, string Message)? pendingNotification = null;
-
-        var txResult = await transactionRunner.ExecuteWithActivityLockAsync(lookup.ActivityId, async ct =>
+        return await transactionRunner.ExecuteWithActivityLockAsync(activityId.Value, async ct =>
         {
-            var activity = await activityRepository.GetByIdForUpdateAsync(lookup.ActivityId, ct);
+            var activity = await activityRepository.GetByIdForUpdateAsync(activityId.Value, ct);
             var registration = await registrationRepository.GetByIdAsync(registrationId, includeActivityAndStudent: true, ct);
             if (activity is null || registration is null)
             {
@@ -180,6 +189,14 @@ public sealed class RegistrationService(
                 if (registration.Status is not (RegistrationStatus.Pending or RegistrationStatus.Approved))
                 {
                     return Result<RegistrationResponse>.Failure(ErrorKind.Conflict, "Không thể hủy đơn.", "Chỉ đơn đang chờ duyệt hoặc đã duyệt mới có thể hủy.");
+                }
+
+                if (registration.AttendanceStatus == AttendanceStatus.Present || registration.CheckedInAt.HasValue)
+                {
+                    return Result<RegistrationResponse>.Failure(
+                        ErrorKind.Conflict,
+                        "Không thể hủy đơn.",
+                        "Không thể hủy đăng ký sau khi đã điểm danh có mặt.");
                 }
 
                 if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled || utcNow >= activity.RegistrationDeadline)
@@ -209,6 +226,7 @@ public sealed class RegistrationService(
                 return Result<RegistrationResponse>.Failure(ErrorKind.Conflict, "Đơn đã được xử lý.", "Chỉ đơn ở trạng thái chờ duyệt mới có thể duyệt hoặc từ chối.");
             }
 
+            NotificationDispatchItem pendingNotification;
             if (normalizedStatus == "approved")
             {
                 var approvedCount = await registrationRepository.CountApprovedAsync(activity.Id, ct);
@@ -220,8 +238,8 @@ public sealed class RegistrationService(
                         "Hoạt động đã hết chỗ trống để duyệt thêm sinh viên.");
                 }
 
-                registration.Approve(currentUser.UserId.Value, request.Reason, utcNow);
-                pendingNotification = (
+                registration.Approve(currentUser.UserId!.Value, request.Reason, utcNow);
+                pendingNotification = new NotificationDispatchItem(
                     registration.StudentId,
                     activity.Id,
                     NotificationType.RegistrationApproved,
@@ -230,8 +248,8 @@ public sealed class RegistrationService(
             }
             else
             {
-                registration.Reject(currentUser.UserId.Value, request.Reason!, utcNow);
-                pendingNotification = (
+                registration.Reject(currentUser.UserId!.Value, request.Reason!, utcNow);
+                pendingNotification = new NotificationDispatchItem(
                     registration.StudentId,
                     activity.Id,
                     NotificationType.RegistrationRejected,
@@ -240,21 +258,9 @@ public sealed class RegistrationService(
             }
 
             await unitOfWork.SaveChangesAsync(ct);
+            await notificationService.SendBatchAsync([pendingNotification], ct);
             return Result<RegistrationResponse>.Success(MapToResponse(registration, activity.Title, registration.Student));
         }, cancellationToken);
-
-        if (txResult.IsSuccess && pendingNotification is not null)
-        {
-            await notificationService.SendAsync(
-                pendingNotification.Value.RecipientUserId,
-                pendingNotification.Value.ActivityId,
-                pendingNotification.Value.Type,
-                pendingNotification.Value.Title,
-                pendingNotification.Value.Message,
-                cancellationToken);
-        }
-
-        return txResult;
     }
 
     public async Task<Result<IReadOnlyList<RegistrationResponse>>> GetMyRegistrationsAsync(CancellationToken cancellationToken = default)

@@ -34,6 +34,13 @@ internal sealed class ActivityRepository(ApplicationDbContext dbContext) : IActi
 
 internal sealed class RegistrationRepository(ApplicationDbContext dbContext) : IRegistrationRepository
 {
+    public Task<Guid?> GetActivityIdByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        => dbContext.ActivityRegistrations
+            .AsNoTracking()
+            .Where(r => r.Id == id)
+            .Select(r => (Guid?)r.ActivityId)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public Task<ActivityRegistration?> GetByIdAsync(Guid id, bool includeActivityAndStudent = false, CancellationToken cancellationToken = default)
     {
         var query = includeActivityAndStudent
@@ -101,6 +108,20 @@ internal sealed class RegistrationRepository(ApplicationDbContext dbContext) : I
 
 internal sealed class AttendanceSessionRepository(ApplicationDbContext dbContext) : IAttendanceSessionRepository
 {
+    public Task<Guid?> GetActivityIdByIdAsync(Guid id, CancellationToken cancellationToken = default)
+        => dbContext.AttendanceSessions
+            .AsNoTracking()
+            .Where(s => s.Id == id)
+            .Select(s => (Guid?)s.ActivityId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<Guid?> GetActivityIdByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default)
+        => dbContext.AttendanceSessions
+            .AsNoTracking()
+            .Where(s => s.TokenHash == tokenHash)
+            .Select(s => (Guid?)s.ActivityId)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public Task<AttendanceSession?> GetByIdAsync(Guid id, bool includeActivity = false, CancellationToken cancellationToken = default)
     {
         var query = includeActivity
@@ -159,6 +180,8 @@ internal sealed class ActivityTransactionRunner(ApplicationDbContext dbContext) 
             var strategy = dbContext.Database.CreateExecutionStrategy();
             return await strategy.ExecuteAsync(async () =>
             {
+                // Xóa thực thể đã theo dõi trước khóa để bên trong khóa UPDLOCK luôn đọc trạng thái mới nhất từ SQL Server.
+                dbContext.ChangeTracker.Clear();
                 await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
                 try
                 {
@@ -188,6 +211,7 @@ internal sealed class ActivityTransactionRunner(ApplicationDbContext dbContext) 
         await semaphore.WaitAsync(cancellationToken);
         try
         {
+            dbContext.ChangeTracker.Clear();
             return await action(cancellationToken);
         }
         finally

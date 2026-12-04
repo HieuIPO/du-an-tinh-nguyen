@@ -95,25 +95,25 @@ public sealed class AttendanceService(
 
     public async Task<Result<AttendanceSessionSummaryResponse>> CloseSessionAsync(Guid sessionId, CancellationToken cancellationToken = default)
     {
-        var lookup = await sessionRepository.GetByIdAsync(sessionId, includeActivity: true, cancellationToken);
-        if (lookup is null)
+        var activityId = await sessionRepository.GetActivityIdByIdAsync(sessionId, cancellationToken);
+        if (!activityId.HasValue)
         {
             return Result<AttendanceSessionSummaryResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy phiên QR.", "Phiên điểm danh QR không tồn tại.");
         }
 
-        var ownership = OwnershipGuard.EnsureOrganizerOwnsResource(currentUser, lookup.Activity.OrganizationId);
-        if (!ownership.IsSuccess)
+        return await transactionRunner.ExecuteWithActivityLockAsync(activityId.Value, async ct =>
         {
-            return Result<AttendanceSessionSummaryResponse>.Failure(ownership.Error!.Kind, ownership.Error.Title, ownership.Error.Detail);
-        }
-
-        return await transactionRunner.ExecuteWithActivityLockAsync(lookup.ActivityId, async ct =>
-        {
-            var activity = await activityRepository.GetByIdForUpdateAsync(lookup.ActivityId, ct);
+            var activity = await activityRepository.GetByIdForUpdateAsync(activityId.Value, ct);
             var session = await sessionRepository.GetByIdAsync(sessionId, includeActivity: false, ct);
             if (activity is null || session is null)
             {
                 return Result<AttendanceSessionSummaryResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy phiên QR.", "Phiên điểm danh QR không tồn tại.");
+            }
+
+            var ownership = OwnershipGuard.EnsureOrganizerOwnsResource(currentUser, activity.OrganizationId);
+            if (!ownership.IsSuccess)
+            {
+                return Result<AttendanceSessionSummaryResponse>.Failure(ownership.Error!.Kind, ownership.Error.Title, ownership.Error.Detail);
             }
 
             var utcNow = dateTimeProvider.UtcNow;
@@ -183,8 +183,8 @@ public sealed class AttendanceService(
         }
 
         var tokenHash = tokenHelper.HashRefreshToken(request.QrToken.Trim());
-        var lookupSession = await sessionRepository.GetByTokenHashAsync(tokenHash, cancellationToken);
-        if (lookupSession is null || lookupSession.ActivityId != activityId)
+        var tokenActivityId = await sessionRepository.GetActivityIdByTokenHashAsync(tokenHash, cancellationToken);
+        if (tokenActivityId != activityId)
         {
             return Result<QrCheckInResponse>.Failure(
                 ErrorKind.Validation,
@@ -277,15 +277,15 @@ public sealed class AttendanceService(
                 $"Bắt buộc nhập lý do từ {MinReasonLength} đến {MaxReasonLength} ký tự khi điểm danh/sửa thủ công.");
         }
 
-        var lookup = await registrationRepository.GetByIdAsync(registrationId, includeActivityAndStudent: false, cancellationToken);
-        if (lookup is null)
+        var activityId = await registrationRepository.GetActivityIdByIdAsync(registrationId, cancellationToken);
+        if (!activityId.HasValue)
         {
             return Result<RegistrationResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy đơn đăng ký.", "Đơn đăng ký không tồn tại.");
         }
 
-        return await transactionRunner.ExecuteWithActivityLockAsync(lookup.ActivityId, async ct =>
+        return await transactionRunner.ExecuteWithActivityLockAsync(activityId.Value, async ct =>
         {
-            var activity = await activityRepository.GetByIdForUpdateAsync(lookup.ActivityId, ct);
+            var activity = await activityRepository.GetByIdForUpdateAsync(activityId.Value, ct);
             var registration = await registrationRepository.GetByIdAsync(registrationId, includeActivityAndStudent: true, ct);
             if (activity is null || registration is null)
             {

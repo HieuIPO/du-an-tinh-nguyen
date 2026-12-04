@@ -59,4 +59,4 @@ jobs:
         run: dotnet build Volunteer.slnx --configuration Release --no-restore
 
       - name: Run backend xUnit tests
-        run: dotnet test Volunteer.slnx --configuration Release --no-build --verbosity normal
+        run: dotnet test Volunteer.slnx --configuration Release --no-build --filter "Category!=SqlServer&FullyQualifiedName!~SqlServerIntegrationTests" --verbosity normal

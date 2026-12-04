@@ -10,16 +10,20 @@ namespace Volunteer.Infrastructure.Services;
 
 public sealed class ActivityManagementService(
     ApplicationDbContext dbContext,
+    IActivityRepository activityRepository,
+    IRegistrationRepository registrationRepository,
+    IUnitOfWork unitOfWork,
+    IActivityTransactionRunner transactionRunner,
     ICurrentUser currentUser,
     IDateTimeProvider dateTimeProvider) : IActivityManagementService
 {
     private const int MinTitleLength = 3;
-    private const int MaxTitleLength = 250;
+    private const int MaxTitleLength = 200;
     private const int MaxDescriptionLength = 4000;
     private const int MaxCategoryLength = 100;
     private const int MaxLocationLength = 300;
     private const int MaxCapacity = 10000;
-    private const decimal MaxExpectedHours = 1000m;
+    private const decimal MaxExpectedHours = 999.99m;
 
     public async Task<ActivityDetailDto> CreateActivityAsync(
         CreateActivityRequest request,
@@ -79,21 +83,6 @@ public sealed class ActivityManagementService(
             throw new NotFoundAppException("Không tìm thấy hoạt động yêu cầu.");
         }
 
-        var activity = await dbContext.Activities
-            .Include(a => a.Organization)
-            .FirstOrDefaultAsync(a => a.Id == activityId, cancellationToken)
-            ?? throw new NotFoundAppException("Không tìm thấy hoạt động yêu cầu.");
-
-        if (activity.OrganizationId != organizerOrgId)
-        {
-            throw new ForbiddenAppException("Ban tổ chức chỉ được phép chỉnh sửa hoạt động thuộc đơn vị mình.");
-        }
-
-        if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled)
-        {
-            throw new ConflictAppException("Không thể chỉnh sửa hoạt động đã chốt giờ hoặc đã hủy.");
-        }
-
         ValidateFields(
             request.Title,
             request.Description,
@@ -105,30 +94,52 @@ public sealed class ActivityManagementService(
             request.Capacity,
             request.ExpectedHours);
 
-        var approvedCount = await dbContext.ActivityRegistrations
-            .AsNoTracking()
-            .CountAsync(r => r.ActivityId == activityId && r.Status == RegistrationStatus.Approved, cancellationToken);
-
-        if (request.Capacity < approvedCount)
+        var txResult = await transactionRunner.ExecuteWithActivityLockAsync(activityId, async ct =>
         {
-            throw new ConflictAppException($"Sức chứa mới ({request.Capacity}) nhỏ hơn số sinh viên đã được duyệt ({approvedCount}).");
-        }
+            var activity = await activityRepository.GetByIdForUpdateAsync(activityId, ct);
+            if (activity is null)
+            {
+                return Result<ActivityDetailDto>.Failure(ErrorKind.NotFound, "Không tìm thấy hoạt động yêu cầu.", "Không tìm thấy hoạt động yêu cầu.");
+            }
 
-        activity.UpdateDetails(
-            request.Title,
-            request.Description,
-            request.Category,
-            request.Location,
-            request.StartsAt,
-            request.EndsAt,
-            request.RegistrationDeadline,
-            request.Capacity,
-            request.ExpectedHours,
-            dateTimeProvider.UtcNow);
+            if (activity.OrganizationId != organizerOrgId)
+            {
+                return Result<ActivityDetailDto>.Failure(ErrorKind.Forbidden, "Không có quyền truy cập.", "Ban tổ chức chỉ được phép chỉnh sửa hoạt động thuộc đơn vị mình.");
+            }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+            if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled)
+            {
+                return Result<ActivityDetailDto>.Failure(ErrorKind.Conflict, "Xung đột dữ liệu nghiệp vụ.", "Không thể chỉnh sửa hoạt động đã chốt giờ hoặc đã hủy.");
+            }
 
-        return MapDetail(activity, activity.Organization.Name, approvedCount);
+            var approvedCount = await registrationRepository.CountApprovedAsync(activityId, ct);
+            if (request.Capacity < approvedCount)
+            {
+                return Result<ActivityDetailDto>.Failure(
+                    ErrorKind.Conflict,
+                    "Xung đột dữ liệu nghiệp vụ.",
+                    $"Sức chứa mới ({request.Capacity}) nhỏ hơn số sinh viên đã được duyệt ({approvedCount}).");
+            }
+
+            activity.UpdateDetails(
+                request.Title,
+                request.Description,
+                request.Category,
+                request.Location,
+                request.StartsAt,
+                request.EndsAt,
+                request.RegistrationDeadline,
+                request.Capacity,
+                request.ExpectedHours,
+                dateTimeProvider.UtcNow);
+
+            await unitOfWork.SaveChangesAsync(ct);
+
+            var organizationName = await GetOrganizationNameAsync(activity.OrganizationId, ct);
+            return Result<ActivityDetailDto>.Success(MapDetail(activity, organizationName, approvedCount));
+        }, cancellationToken);
+
+        return UnwrapOrThrow(txResult);
     }
 
     public async Task<ActivityDetailDto> UpdateActivityStatusAsync(
@@ -153,46 +164,77 @@ public sealed class ActivityManagementService(
             throw new ValidationAppException("Không thể chuyển trực tiếp sang trạng thái hoàn thành; vui lòng dùng đầu mối chốt giờ hoạt động.");
         }
 
-        var activity = await dbContext.Activities
-            .Include(a => a.Organization)
-            .FirstOrDefaultAsync(a => a.Id == activityId, cancellationToken)
-            ?? throw new NotFoundAppException("Không tìm thấy hoạt động yêu cầu.");
-
-        if (activity.OrganizationId != organizerOrgId)
+        var txResult = await transactionRunner.ExecuteWithActivityLockAsync(activityId, async ct =>
         {
-            throw new ForbiddenAppException("Ban tổ chức chỉ được phép thay đổi trạng thái hoạt động thuộc đơn vị mình.");
-        }
+            var activity = await activityRepository.GetByIdForUpdateAsync(activityId, ct);
+            if (activity is null)
+            {
+                return Result<ActivityDetailDto>.Failure(ErrorKind.NotFound, "Không tìm thấy hoạt động yêu cầu.", "Không tìm thấy hoạt động yêu cầu.");
+            }
 
-        if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled)
-        {
-            throw new ConflictAppException("Không thể thay đổi trạng thái hoạt động đã chốt giờ hoặc đã hủy.");
-        }
+            if (activity.OrganizationId != organizerOrgId)
+            {
+                return Result<ActivityDetailDto>.Failure(ErrorKind.Forbidden, "Không có quyền truy cập.", "Ban tổ chức chỉ được phép thay đổi trạng thái hoạt động thuộc đơn vị mình.");
+            }
 
-        var isAllowed = (activity.Status, targetStatus) switch
-        {
-            (ActivityStatus.Draft, ActivityStatus.Draft or ActivityStatus.Open or ActivityStatus.Closed or ActivityStatus.Cancelled) => true,
-            (ActivityStatus.Open, ActivityStatus.Open or ActivityStatus.Closed or ActivityStatus.Cancelled) => true,
-            (ActivityStatus.Closed, ActivityStatus.Closed or ActivityStatus.Open or ActivityStatus.Cancelled) => true,
-            _ => false
-        };
+            if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled)
+            {
+                return Result<ActivityDetailDto>.Failure(ErrorKind.Conflict, "Xung đột dữ liệu nghiệp vụ.", "Không thể thay đổi trạng thái hoạt động đã chốt giờ hoặc đã hủy.");
+            }
 
-        if (!isAllowed)
-        {
-            throw new ConflictAppException(
-                $"Không thể chuyển trạng thái từ \"{activity.Status.ToUiWireValue()}\" sang \"{targetStatus.ToUiWireValue()}\".");
-        }
+            var isAllowed = (activity.Status, targetStatus) switch
+            {
+                (ActivityStatus.Draft, ActivityStatus.Draft or ActivityStatus.Open or ActivityStatus.Closed or ActivityStatus.Cancelled) => true,
+                (ActivityStatus.Open, ActivityStatus.Open or ActivityStatus.Closed or ActivityStatus.Cancelled) => true,
+                (ActivityStatus.Closed, ActivityStatus.Closed or ActivityStatus.Open or ActivityStatus.Cancelled) => true,
+                _ => false
+            };
 
-        if (activity.Status != targetStatus)
-        {
-            activity.ChangeStatus(targetStatus, dateTimeProvider.UtcNow);
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
+            if (!isAllowed)
+            {
+                return Result<ActivityDetailDto>.Failure(
+                    ErrorKind.Conflict,
+                    "Xung đột dữ liệu nghiệp vụ.",
+                    $"Không thể chuyển trạng thái từ \"{activity.Status.ToUiWireValue()}\" sang \"{targetStatus.ToUiWireValue()}\".");
+            }
 
-        var approvedCount = await dbContext.ActivityRegistrations
+            if (activity.Status != targetStatus)
+            {
+                activity.ChangeStatus(targetStatus, dateTimeProvider.UtcNow);
+                await unitOfWork.SaveChangesAsync(ct);
+            }
+
+            var approvedCount = await registrationRepository.CountApprovedAsync(activityId, ct);
+            var organizationName = await GetOrganizationNameAsync(activity.OrganizationId, ct);
+            return Result<ActivityDetailDto>.Success(MapDetail(activity, organizationName, approvedCount));
+        }, cancellationToken);
+
+        return UnwrapOrThrow(txResult);
+    }
+
+    private async Task<string> GetOrganizationNameAsync(Guid organizationId, CancellationToken cancellationToken)
+        => await dbContext.Organizations
             .AsNoTracking()
-            .CountAsync(r => r.ActivityId == activityId && r.Status == RegistrationStatus.Approved, cancellationToken);
+            .Where(o => o.Id == organizationId)
+            .Select(o => o.Name)
+            .FirstOrDefaultAsync(cancellationToken) ?? string.Empty;
 
-        return MapDetail(activity, activity.Organization.Name, approvedCount);
+    private static ActivityDetailDto UnwrapOrThrow(Result<ActivityDetailDto> result)
+    {
+        if (result.IsSuccess)
+        {
+            return result.Value!;
+        }
+
+        var detail = result.Error!.Detail;
+        throw result.Error.Kind switch
+        {
+            ErrorKind.NotFound => new NotFoundAppException(detail),
+            ErrorKind.Forbidden => new ForbiddenAppException(detail),
+            ErrorKind.Conflict => new ConflictAppException(detail),
+            ErrorKind.Unauthorized => new UnauthorizedAppException(detail),
+            _ => new ValidationAppException(detail)
+        };
     }
 
     private (Guid UserId, Guid OrganizationId) EnsureOrganizerWithOrganization()

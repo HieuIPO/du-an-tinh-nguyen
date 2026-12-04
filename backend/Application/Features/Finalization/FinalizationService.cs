@@ -60,9 +60,7 @@ public sealed class FinalizationService(
             }
         }
 
-        var notifications = new List<(Guid RecipientUserId, Guid ActivityId, NotificationType Type, string Title, string Message)>();
-
-        var txResult = await transactionRunner.ExecuteWithActivityLockAsync(activityId, async ct =>
+        return await transactionRunner.ExecuteWithActivityLockAsync(activityId, async ct =>
         {
             var activity = await activityRepository.GetByIdForUpdateAsync(activityId, ct);
             if (activity is null)
@@ -141,6 +139,7 @@ public sealed class FinalizationService(
             var presentCount = 0;
             var absentCount = 0;
             var totalRecordedHours = 0m;
+            var notifications = new List<NotificationDispatchItem>(approvedRegistrations.Count);
 
             foreach (var registration in approvedRegistrations)
             {
@@ -158,7 +157,7 @@ public sealed class FinalizationService(
                 if (registration.AttendanceStatus == AttendanceStatus.Present)
                 {
                     presentCount++;
-                    notifications.Add((
+                    notifications.Add(new NotificationDispatchItem(
                         registration.StudentId,
                         activity.Id,
                         NotificationType.ActivityFinalized,
@@ -168,7 +167,7 @@ public sealed class FinalizationService(
                 else
                 {
                     absentCount++;
-                    notifications.Add((
+                    notifications.Add(new NotificationDispatchItem(
                         registration.StudentId,
                         activity.Id,
                         NotificationType.ActivityFinalized,
@@ -180,6 +179,11 @@ public sealed class FinalizationService(
             activity.MarkCompleted(currentUser.UserId!.Value, utcNow);
             await unitOfWork.SaveChangesAsync(ct);
 
+            if (notifications.Count > 0)
+            {
+                await notificationService.SendBatchAsync(notifications, ct);
+            }
+
             return Result<FinalizeActivityResponse>.Success(new FinalizeActivityResponse(
                 activity.Id.ToString(),
                 activity.Status.ToWire(),
@@ -189,21 +193,5 @@ public sealed class FinalizationService(
                 absentCount,
                 totalRecordedHours));
         }, cancellationToken);
-
-        if (txResult.IsSuccess)
-        {
-            foreach (var item in notifications)
-            {
-                await notificationService.SendAsync(
-                    item.RecipientUserId,
-                    item.ActivityId,
-                    item.Type,
-                    item.Title,
-                    item.Message,
-                    cancellationToken);
-            }
-        }
-
-        return txResult;
     }
 }
