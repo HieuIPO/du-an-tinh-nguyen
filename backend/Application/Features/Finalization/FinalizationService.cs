@@ -34,6 +34,14 @@ public sealed class FinalizationService(
         {
             foreach (var item in request.StudentHours)
             {
+                if (item is null)
+                {
+                    return Result<FinalizeActivityResponse>.Failure(
+                        ErrorKind.Validation,
+                        "Danh sách điều chỉnh giờ không hợp lệ.",
+                        "Mỗi phần tử trong danh sách số giờ không được để trống.");
+                }
+
                 if (!Guid.TryParse(item.RegistrationId, out var regId) || regId == Guid.Empty)
                 {
                     return Result<FinalizeActivityResponse>.Failure(

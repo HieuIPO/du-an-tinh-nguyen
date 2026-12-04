@@ -1,6 +1,7 @@
 using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Volunteer.Application.Abstractions;
 using Volunteer.Application.Common;
 using Volunteer.Domain.Entities;
@@ -69,30 +70,25 @@ internal sealed class RefreshTokenRepository(ApplicationDbContext dbContext) : I
     {
         if (dbContext.Database.IsRelational())
         {
-            var strategy = dbContext.Database.CreateExecutionStrategy();
-            return await strategy.ExecuteAsync(async () =>
-            {
-                dbContext.ChangeTracker.Clear();
-                await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-                try
+            return await RelationalTransactionHelper.ExecuteReadCommittedAsync(
+                dbContext,
+                async ct =>
                 {
                     var existing = await dbContext.RefreshTokens
                         .AsNoTracking()
                         .Include(rt => rt.User)
                         .ThenInclude(u => u.Organization)
-                        .FirstOrDefaultAsync(rt => rt.TokenHash == incomingTokenHash, cancellationToken);
+                        .FirstOrDefaultAsync(rt => rt.TokenHash == incomingTokenHash, ct);
 
                     if (existing is null)
                     {
-                        await transaction.CommitAsync(cancellationToken);
-                        return new RefreshTokenRotationResult(RefreshTokenRotationStatus.NotFound, null);
+                        return (new RefreshTokenRotationResult(RefreshTokenRotationStatus.NotFound, null), true);
                     }
 
                     if (existing.IsRevoked)
                     {
-                        await RevokeFamilySqlAsync(existing.FamilyId, utcNow, "TokenReuseDetected", cancellationToken);
-                        await transaction.CommitAsync(cancellationToken);
-                        return new RefreshTokenRotationResult(RefreshTokenRotationStatus.AlreadyRevoked, null);
+                        await RevokeFamilySqlAsync(existing.FamilyId, utcNow, "TokenReuseDetected", ct);
+                        return (new RefreshTokenRotationResult(RefreshTokenRotationStatus.AlreadyRevoked, null), true);
                     }
 
                     if (existing.IsExpired(utcNow) || !existing.User.IsActive)
@@ -102,9 +98,8 @@ internal sealed class RefreshTokenRepository(ApplicationDbContext dbContext) : I
                             .ExecuteUpdateAsync(setters => setters
                                 .SetProperty(rt => rt.RevokedAt, utcNow)
                                 .SetProperty(rt => rt.RevokedReason, "ExpiredOrInactiveUser")
-                                .SetProperty(rt => rt.UpdatedAt, utcNow), cancellationToken);
-                        await transaction.CommitAsync(cancellationToken);
-                        return new RefreshTokenRotationResult(RefreshTokenRotationStatus.ExpiredOrInactiveUser, null);
+                                .SetProperty(rt => rt.UpdatedAt, utcNow), ct);
+                        return (new RefreshTokenRotationResult(RefreshTokenRotationStatus.ExpiredOrInactiveUser, null), true);
                     }
 
                     // Cập nhật điều kiện RevokedAt IS NULL để bảo đảm chỉ duy nhất một request đồng thời xoay vòng thành công.
@@ -114,13 +109,12 @@ internal sealed class RefreshTokenRepository(ApplicationDbContext dbContext) : I
                             .SetProperty(rt => rt.RevokedAt, utcNow)
                             .SetProperty(rt => rt.RevokedReason, "Rotated")
                             .SetProperty(rt => rt.ReplacedByTokenHash, nextTokenHash)
-                            .SetProperty(rt => rt.UpdatedAt, utcNow), cancellationToken);
+                            .SetProperty(rt => rt.UpdatedAt, utcNow), ct);
 
                     if (claimedRows == 0)
                     {
-                        await RevokeFamilySqlAsync(existing.FamilyId, utcNow, "TokenReuseDetected", cancellationToken);
-                        await transaction.CommitAsync(cancellationToken);
-                        return new RefreshTokenRotationResult(RefreshTokenRotationStatus.AlreadyRevoked, null);
+                        await RevokeFamilySqlAsync(existing.FamilyId, utcNow, "TokenReuseDetected", ct);
+                        return (new RefreshTokenRotationResult(RefreshTokenRotationStatus.AlreadyRevoked, null), true);
                     }
 
                     var nextToken = RefreshToken.Issue(
@@ -130,19 +124,12 @@ internal sealed class RefreshTokenRepository(ApplicationDbContext dbContext) : I
                         nextExpiresAt,
                         utcNow);
 
-                    await dbContext.RefreshTokens.AddAsync(nextToken, cancellationToken);
-                    await dbContext.SaveChangesAsync(cancellationToken);
-                    await transaction.CommitAsync(cancellationToken);
+                    await dbContext.RefreshTokens.AddAsync(nextToken, ct);
+                    await dbContext.SaveChangesAsync(ct);
 
-                    return new RefreshTokenRotationResult(RefreshTokenRotationStatus.Rotated, existing.User);
-                }
-                catch
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    dbContext.ChangeTracker.Clear();
-                    throw;
-                }
-            });
+                    return (new RefreshTokenRotationResult(RefreshTokenRotationStatus.Rotated, existing.User), true);
+                },
+                cancellationToken);
         }
 
         await InMemoryRotateLock.WaitAsync(cancellationToken);
@@ -188,6 +175,7 @@ internal sealed class RefreshTokenRepository(ApplicationDbContext dbContext) : I
         }
         finally
         {
+            dbContext.ChangeTracker.Clear();
             InMemoryRotateLock.Release();
         }
     }
@@ -229,5 +217,68 @@ internal sealed class UnitOfWork(ApplicationDbContext dbContext) : IUnitOfWork
 
         hint = null;
         return false;
+    }
+}
+
+/// <summary>
+/// Shared helper for relational ReadCommitted transactions so best-effort rollback never masks
+/// transient exceptions and ChangeTracker is always cleared in finally.
+/// </summary>
+internal static class RelationalTransactionHelper
+{
+    public static async Task<T> ExecuteReadCommittedAsync<T>(
+        ApplicationDbContext dbContext,
+        Func<CancellationToken, Task<(T Result, bool ShouldCommit)>> action,
+        CancellationToken cancellationToken = default)
+    {
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            dbContext.ChangeTracker.Clear();
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                cancellationToken);
+            var committed = false;
+            try
+            {
+                var (result, shouldCommit) = await action(cancellationToken);
+                if (shouldCommit)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                    committed = true;
+                }
+                else
+                {
+                    await TryRollbackAsync(transaction);
+                }
+
+                return result;
+            }
+            catch
+            {
+                if (!committed)
+                {
+                    await TryRollbackAsync(transaction);
+                }
+
+                throw;
+            }
+            finally
+            {
+                dbContext.ChangeTracker.Clear();
+            }
+        });
+    }
+
+    private static async Task TryRollbackAsync(IDbContextTransaction transaction)
+    {
+        try
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+        }
+        catch
+        {
+            // Best-effort rollback: preserve original transient/domain failure rather than masking it.
+        }
     }
 }

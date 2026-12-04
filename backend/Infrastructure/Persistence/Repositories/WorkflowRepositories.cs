@@ -177,34 +177,14 @@ internal sealed class ActivityTransactionRunner(ApplicationDbContext dbContext) 
     {
         if (dbContext.Database.IsRelational())
         {
-            var strategy = dbContext.Database.CreateExecutionStrategy();
-            return await strategy.ExecuteAsync(async () =>
-            {
-                // Xóa thực thể đã theo dõi trước khóa để bên trong khóa UPDLOCK luôn đọc trạng thái mới nhất từ SQL Server.
-                dbContext.ChangeTracker.Clear();
-                await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
-                try
+            return await RelationalTransactionHelper.ExecuteReadCommittedAsync(
+                dbContext,
+                async ct =>
                 {
-                    var result = await action(cancellationToken);
-                    if (result.IsSuccess)
-                    {
-                        await transaction.CommitAsync(cancellationToken);
-                    }
-                    else
-                    {
-                        await transaction.RollbackAsync(cancellationToken);
-                        dbContext.ChangeTracker.Clear();
-                    }
-
-                    return result;
-                }
-                catch
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    dbContext.ChangeTracker.Clear();
-                    throw;
-                }
-            });
+                    var result = await action(ct);
+                    return (result, result.IsSuccess);
+                },
+                cancellationToken);
         }
 
         var semaphore = InMemoryLocks.GetOrAdd(activityId, _ => new SemaphoreSlim(1, 1));
@@ -216,6 +196,7 @@ internal sealed class ActivityTransactionRunner(ApplicationDbContext dbContext) 
         }
         finally
         {
+            dbContext.ChangeTracker.Clear();
             semaphore.Release();
         }
     }

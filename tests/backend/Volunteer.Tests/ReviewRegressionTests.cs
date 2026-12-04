@@ -1,14 +1,20 @@
+using System.Data;
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Volunteer.Application.Abstractions;
@@ -21,6 +27,7 @@ using Volunteer.Application.Features.Registrations;
 using Volunteer.Domain.Entities;
 using Volunteer.Domain.Enums;
 using Volunteer.Infrastructure.Persistence;
+using Volunteer.Infrastructure.Persistence.Repositories;
 using Volunteer.Infrastructure.Persistence.Seed;
 
 namespace Volunteer.Tests;
@@ -591,6 +598,251 @@ public sealed class ReviewRegressionTests
         Assert.Equal(1, factory.Notifications.SendBatchCalls);
         Assert.Equal(0, factory.Notifications.SingleSendCalls);
         Assert.Equal(2, factory.Notifications.SentNotifications.Count);
+    }
+
+    [Fact]
+    public async Task FinalizeActivity_WithNullStudentHoursElement_Returns400ValidationInsteadOf500()
+    {
+        await using var factory = new VolunteerWebApplicationFactory(seedWithVolunteerSeeder: true);
+        using var orgClient = factory.CreateClient();
+
+        var orgToken = VolunteerWebApplicationFactory.CreateJwtToken(
+            VolunteerDbSeeder.OrganizerDtnId,
+            "organizer",
+            VolunteerDbSeeder.OrgVolunteerTeamId);
+        orgClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", orgToken);
+
+        var startPast = factory.Clock.UtcNow.AddHours(-2);
+        var createActResp = await orgClient.PostAsJsonAsync("/api/v1/activities", new
+        {
+            title = "Hoạt động kiểm tra phần tử null",
+            description = "Test [null] trong studentHours",
+            category = "Giáo dục",
+            location = "Sảnh C",
+            startsAt = startPast,
+            endsAt = startPast.AddHours(4),
+            registrationDeadline = factory.Clock.UtcNow.AddHours(1),
+            capacity = 20,
+            expectedHours = 4m,
+            status = "open"
+        });
+        createActResp.EnsureSuccessStatusCode();
+        var createdAct = await createActResp.Content.ReadFromJsonAsync<ActivityDetailDto>();
+
+        using var content = new StringContent("{\"studentHours\":[null]}", Encoding.UTF8, "application/json");
+        var finalizeResp = await orgClient.PostAsync($"/api/v1/activities/{createdAct!.Id}/finalize", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, finalizeResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task ActivityTransactionRunner_WhenRollbackThrows_PreservesTransientRetryAndClearsChangeTracker()
+    {
+        var connection = new FailingRollbackDbConnection(throwOnCommand: false);
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer(connection, sql => sql.EnableRetryOnFailure(1, TimeSpan.FromMilliseconds(1), null))
+            .Options;
+
+        await using var dbContext = new ApplicationDbContext(options);
+        var runner = new ActivityTransactionRunner(dbContext);
+
+        var attempts = 0;
+        var seenDirtyEntriesOnRetry = -1;
+        var result = await runner.ExecuteWithActivityLockAsync(Guid.NewGuid(), ct =>
+        {
+            attempts++;
+            seenDirtyEntriesOnRetry = dbContext.ChangeTracker.Entries().Count();
+            if (attempts == 1)
+            {
+                dbContext.Organizations.Add(Organization.Create($"ORG{attempts}", "Tổ chức thử nghiệm", null, DateTimeOffset.UtcNow));
+                throw new TimeoutException("Simulated transient SQL timeout");
+            }
+
+            return Task.FromResult(Result<string>.Success("retried-ok"));
+        });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("retried-ok", result.Value);
+        Assert.Equal(2, attempts);
+        Assert.Equal(0, seenDirtyEntriesOnRetry);
+        Assert.Empty(dbContext.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task ActivityTransactionRunner_WhenRollbackThrowsOnFailureResult_PreservesFailureAndClearsChangeTracker()
+    {
+        var connection = new FailingRollbackDbConnection(throwOnCommand: false);
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer(connection, sql => sql.EnableRetryOnFailure(1, TimeSpan.FromMilliseconds(1), null))
+            .Options;
+
+        await using var dbContext = new ApplicationDbContext(options);
+        var runner = new ActivityTransactionRunner(dbContext);
+
+        var result = await runner.ExecuteWithActivityLockAsync(Guid.NewGuid(), _ =>
+        {
+            dbContext.Organizations.Add(Organization.Create("FAILORG", "Tổ chức thất bại", null, DateTimeOffset.UtcNow));
+            return Task.FromResult(Result<string>.Failure(ErrorKind.Conflict, "Xung đột", "Chi tiết"));
+        });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorKind.Conflict, result.Error!.Kind);
+        Assert.Empty(dbContext.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task RefreshTokenRepository_TryRotateAsync_WhenRollbackThrows_PreservesOriginalExceptionAndClearsChangeTracker()
+    {
+        var connection = new FailingRollbackDbConnection(throwOnCommand: true);
+        var dirtyingInterceptor = new TrackEntityBeforeCommandInterceptor();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer(connection, sql => sql.EnableRetryOnFailure(1, TimeSpan.FromMilliseconds(1), null))
+            .AddInterceptors(dirtyingInterceptor)
+            .Options;
+
+        await using var dbContext = new ApplicationDbContext(options);
+        var repository = new RefreshTokenRepository(dbContext);
+
+        var ex = await Assert.ThrowsAsync<RetryLimitExceededException>(() => repository.TryRotateAsync(
+            "incoming-hash",
+            "next-hash",
+            DateTimeOffset.UtcNow.AddDays(1),
+            DateTimeOffset.UtcNow));
+
+        var inner = Assert.IsType<TimeoutException>(ex.InnerException);
+        Assert.Equal("Simulated transient query timeout", inner.Message);
+        Assert.Equal(2, connection.CommandAttempts);
+        Assert.Equal(2, dirtyingInterceptor.EntriesObservedAfterClear);
+        Assert.Empty(dbContext.ChangeTracker.Entries());
+    }
+
+    private sealed class TrackEntityBeforeCommandInterceptor : DbCommandInterceptor
+    {
+        public int EntriesObservedAfterClear { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context is ApplicationDbContext db)
+            {
+                Assert.Empty(db.ChangeTracker.Entries());
+                db.Organizations.Add(Organization.Create(
+                    $"T{EntriesObservedAfterClear}",
+                    "Tracked before failure",
+                    null,
+                    DateTimeOffset.UtcNow));
+                EntriesObservedAfterClear++;
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class FailingRollbackDbConnection(bool throwOnCommand) : DbConnection
+    {
+        public int CommandAttempts { get; private set; }
+        [AllowNull]
+        public override string ConnectionString { get; set; } = "Server=127.0.0.1;Database=Fake;";
+        public override string Database => "Fake";
+        public override string DataSource => "127.0.0.1";
+        public override string ServerVersion => "16.0.0";
+        public override ConnectionState State => ConnectionState.Open;
+        public override void ChangeDatabase(string databaseName) { }
+        public override void Close() { }
+        public override void Open() { }
+        public override Task OpenAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
+            => new FailingRollbackDbTransaction(this, isolationLevel);
+        protected override DbCommand CreateDbCommand()
+            => new FailingDbCommand(this, throwOnCommand);
+
+        internal void IncrementCommandAttempt() => CommandAttempts++;
+    }
+
+    private sealed class FailingRollbackDbTransaction(
+        DbConnection connection,
+        IsolationLevel isolationLevel) : DbTransaction
+    {
+        public override IsolationLevel IsolationLevel => isolationLevel;
+        protected override DbConnection DbConnection => connection;
+        public override void Commit() { }
+        public override Task CommitAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public override void Rollback() => throw new InvalidOperationException("Rollback exploded on broken connection");
+        public override Task RollbackAsync(CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("Rollback exploded on broken connection");
+    }
+
+    private sealed class FailingDbCommand(FailingRollbackDbConnection conn, bool throwOnCommand) : DbCommand
+    {
+        [AllowNull]
+        public override string CommandText { get; set; } = string.Empty;
+        public override int CommandTimeout { get; set; }
+        public override CommandType CommandType { get; set; }
+        public override bool DesignTimeVisible { get; set; }
+        public override UpdateRowSource UpdatedRowSource { get; set; }
+        protected override DbConnection? DbConnection { get; set; } = conn;
+        protected override DbParameterCollection DbParameterCollection { get; } = new FakeDbParameterCollection();
+        protected override DbTransaction? DbTransaction { get; set; }
+        public override void Cancel() { }
+        public override int ExecuteNonQuery() => 0;
+        public override object? ExecuteScalar() => null;
+        public override void Prepare() { }
+        protected override DbParameter CreateDbParameter() => new FakeDbParameter();
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+            => ExecuteDbDataReaderAsync(behavior, CancellationToken.None).GetAwaiter().GetResult();
+
+        protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+        {
+            conn.IncrementCommandAttempt();
+            if (throwOnCommand)
+            {
+                throw new TimeoutException("Simulated transient query timeout");
+            }
+
+            throw new NotSupportedException("Unexpected command");
+        }
+    }
+
+    private sealed class FakeDbParameter : DbParameter
+    {
+        public override DbType DbType { get; set; }
+        public override ParameterDirection Direction { get; set; }
+        public override bool IsNullable { get; set; }
+        [AllowNull]
+        public override string ParameterName { get; set; } = string.Empty;
+        [AllowNull]
+        public override string SourceColumn { get; set; } = string.Empty;
+        public override object? Value { get; set; }
+        public override bool SourceColumnNullMapping { get; set; }
+        public override int Size { get; set; }
+        public override void ResetDbType() { }
+    }
+
+    private sealed class FakeDbParameterCollection : DbParameterCollection
+    {
+        private readonly List<object> _items = [];
+        public override int Count => _items.Count;
+        public override object SyncRoot => _items;
+        public override int Add(object value) { _items.Add(value); return _items.Count - 1; }
+        public override void AddRange(Array values) { foreach (var v in values) _items.Add(v!); }
+        public override void Clear() => _items.Clear();
+        public override bool Contains(object value) => _items.Contains(value);
+        public override bool Contains(string value) => false;
+        public override void CopyTo(Array array, int index) => ((System.Collections.ICollection)_items).CopyTo(array, index);
+        public override System.Collections.IEnumerator GetEnumerator() => _items.GetEnumerator();
+        public override int IndexOf(object value) => _items.IndexOf(value);
+        public override int IndexOf(string parameterName) => -1;
+        public override void Insert(int index, object value) => _items.Insert(index, value);
+        public override void Remove(object value) => _items.Remove(value);
+        public override void RemoveAt(int index) => _items.RemoveAt(index);
+        public override void RemoveAt(string parameterName) { }
+        protected override DbParameter GetParameter(int index) => (DbParameter)_items[index];
+        protected override DbParameter GetParameter(string parameterName) => throw new IndexOutOfRangeException();
+        protected override void SetParameter(int index, DbParameter value) => _items[index] = value;
+        protected override void SetParameter(string parameterName, DbParameter value) { }
     }
 
     private sealed class RemoteIpHeaderStartupFilter : IStartupFilter
