@@ -25,11 +25,31 @@ public sealed class ControllableDateTimeProvider : IDateTimeProvider
 
 public sealed class RecordingNotificationService : INotificationService
 {
+    private int _singleSendCalls;
+    private int _sendBatchCalls;
+
+    public int SingleSendCalls => _singleSendCalls;
+    public int SendBatchCalls => _sendBatchCalls;
+
     public ConcurrentBag<(Guid RecipientUserId, string Title, string Message)> SentNotifications { get; } = [];
 
     public Task SendAsync(Guid recipientUserId, string title, string message, CancellationToken cancellationToken = default)
     {
+        Interlocked.Increment(ref _singleSendCalls);
         SentNotifications.Add((recipientUserId, title, message));
+        return Task.CompletedTask;
+    }
+
+    public Task SendBatchAsync(
+        IReadOnlyCollection<NotificationDispatchItem> messages,
+        CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _sendBatchCalls);
+        foreach (var item in messages)
+        {
+            SentNotifications.Add((item.RecipientUserId, item.Title, item.Message));
+        }
+
         return Task.CompletedTask;
     }
 }
