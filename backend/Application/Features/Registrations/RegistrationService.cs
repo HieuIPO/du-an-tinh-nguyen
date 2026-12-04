@@ -1,0 +1,328 @@
+using Volunteer.Application.Abstractions;
+using Volunteer.Application.Common;
+using Volunteer.Domain.Entities;
+using Volunteer.Domain.Enums;
+
+namespace Volunteer.Application.Features.Registrations;
+
+public interface IRegistrationService
+{
+    Task<Result<RegistrationResponse>> RegisterAsync(Guid activityId, CancellationToken cancellationToken = default);
+    Task<Result<RegistrationResponse>> UpdateStatusAsync(Guid registrationId, UpdateRegistrationStatusRequest request, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<RegistrationResponse>>> GetMyRegistrationsAsync(CancellationToken cancellationToken = default);
+    Task<Result<StudentHistorySummaryResponse>> GetMyHistoryAsync(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<RegistrationResponse>>> GetActivityRegistrationsAsync(Guid activityId, CancellationToken cancellationToken = default);
+}
+
+public sealed class RegistrationService(
+    IActivityRepository activityRepository,
+    IRegistrationRepository registrationRepository,
+    IUserRepository userRepository,
+    IUnitOfWork unitOfWork,
+    IActivityTransactionRunner transactionRunner,
+    INotificationService notificationService,
+    ICurrentUser currentUser,
+    IDateTimeProvider dateTimeProvider) : IRegistrationService
+{
+    private const int MinRejectReasonLength = 3;
+    private const int MaxRejectReasonLength = 500;
+
+    public async Task<Result<RegistrationResponse>> RegisterAsync(Guid activityId, CancellationToken cancellationToken = default)
+    {
+        var studentGuard = OwnershipGuard.EnsureStudent(currentUser);
+        if (!studentGuard.IsSuccess)
+        {
+            return Result<RegistrationResponse>.Failure(studentGuard.Error!.Kind, studentGuard.Error.Title, studentGuard.Error.Detail);
+        }
+
+        var studentId = studentGuard.Value;
+        var student = await userRepository.GetByIdAsync(studentId, includeOrganization: false, cancellationToken);
+        if (student is null || !student.IsActive)
+        {
+            return Result<RegistrationResponse>.Failure(ErrorKind.Unauthorized, "Tài khoản không hợp lệ.", "Không tìm thấy sinh viên hoạt động.");
+        }
+
+        return await transactionRunner.ExecuteWithActivityLockAsync(activityId, async ct =>
+        {
+            var activity = await activityRepository.GetByIdForUpdateAsync(activityId, ct);
+            if (activity is null)
+            {
+                return Result<RegistrationResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy hoạt động.", "Hoạt động không tồn tại.");
+            }
+
+            var utcNow = dateTimeProvider.UtcNow;
+            if (activity.Status != ActivityStatus.Open)
+            {
+                return Result<RegistrationResponse>.Failure(
+                    ErrorKind.Conflict,
+                    "Hoạt động không mở đăng ký.",
+                    "Hoạt động hiện không ở trạng thái mở đăng ký.");
+            }
+
+            if (utcNow > activity.RegistrationDeadline)
+            {
+                return Result<RegistrationResponse>.Failure(
+                    ErrorKind.Conflict,
+                    "Đã hết hạn đăng ký.",
+                    "Thời hạn đăng ký hoạt động này đã kết thúc.");
+            }
+
+            var existing = await registrationRepository.GetByActivityAndStudentAsync(activityId, studentId, ct);
+            if (existing is not null)
+            {
+                if (existing.Status is RegistrationStatus.Pending or RegistrationStatus.Approved)
+                {
+                    return Result<RegistrationResponse>.Failure(
+                        ErrorKind.Conflict,
+                        "Đã đăng ký hoạt động.",
+                        "Bạn đã có đơn đăng ký đang chờ duyệt hoặc đã được duyệt cho hoạt động này.");
+                }
+
+                if (existing.Status == RegistrationStatus.Rejected)
+                {
+                    return Result<RegistrationResponse>.Failure(
+                        ErrorKind.Conflict,
+                        "Không thể đăng ký lại.",
+                        "Đơn đăng ký trước đó đã bị Ban tổ chức từ chối.");
+                }
+            }
+
+            var occupiedSlots = await registrationRepository.CountOccupiedSlotsAsync(activityId, ct);
+            if (occupiedSlots >= activity.Capacity)
+            {
+                return Result<RegistrationResponse>.Failure(
+                    ErrorKind.Conflict,
+                    "Hoạt động đã đủ số lượng.",
+                    "Số lượng đăng ký (chờ duyệt và đã duyệt) đã đạt sức chứa tối đa.");
+            }
+
+            ActivityRegistration target;
+            if (existing is null)
+            {
+                target = ActivityRegistration.CreatePending(activityId, studentId, utcNow);
+                await registrationRepository.AddAsync(target, ct);
+            }
+            else
+            {
+                existing.Reapply(utcNow);
+                target = existing;
+            }
+
+            await unitOfWork.SaveChangesAsync(ct);
+
+            return Result<RegistrationResponse>.Success(MapToResponse(target, activity.Title, student));
+        }, cancellationToken);
+    }
+
+    public async Task<Result<RegistrationResponse>> UpdateStatusAsync(
+        Guid registrationId,
+        UpdateRegistrationStatusRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is null)
+        {
+            return Result<RegistrationResponse>.Failure(ErrorKind.Unauthorized, "Chưa xác thực.", "Vui lòng đăng nhập.");
+        }
+
+        var normalizedStatus = request.Status?.Trim().ToLowerInvariant();
+        if (normalizedStatus is not ("cancelled" or "approved" or "rejected"))
+        {
+            return Result<RegistrationResponse>.Failure(
+                ErrorKind.Validation,
+                "Trạng thái không hợp lệ.",
+                "Trạng thái cập nhật chỉ chấp nhận: cancelled, approved hoặc rejected.");
+        }
+
+        if (normalizedStatus == "rejected")
+        {
+            var reason = request.Reason?.Trim() ?? string.Empty;
+            if (reason.Length < MinRejectReasonLength || reason.Length > MaxRejectReasonLength)
+            {
+                return Result<RegistrationResponse>.Failure(
+                    ErrorKind.Validation,
+                    "Thiếu lý do từ chối.",
+                    $"Khi từ chối đăng ký phải nhập lý do từ {MinRejectReasonLength} đến {MaxRejectReasonLength} ký tự.");
+            }
+        }
+
+        var lookup = await registrationRepository.GetByIdAsync(registrationId, includeActivityAndStudent: false, cancellationToken);
+        if (lookup is null)
+        {
+            return Result<RegistrationResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy đơn đăng ký.", "Đơn đăng ký không tồn tại.");
+        }
+
+        (Guid RecipientUserId, string Title, string Message)? pendingNotification = null;
+
+        var txResult = await transactionRunner.ExecuteWithActivityLockAsync(lookup.ActivityId, async ct =>
+        {
+            var activity = await activityRepository.GetByIdForUpdateAsync(lookup.ActivityId, ct);
+            var registration = await registrationRepository.GetByIdAsync(registrationId, includeActivityAndStudent: true, ct);
+            if (activity is null || registration is null)
+            {
+                return Result<RegistrationResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy đơn đăng ký.", "Đơn đăng ký không tồn tại.");
+            }
+
+            var utcNow = dateTimeProvider.UtcNow;
+
+            if (normalizedStatus == "cancelled")
+            {
+                var studentGuard = OwnershipGuard.EnsureStudent(currentUser);
+                if (!studentGuard.IsSuccess)
+                {
+                    return Result<RegistrationResponse>.Failure(studentGuard.Error!.Kind, studentGuard.Error.Title, studentGuard.Error.Detail);
+                }
+
+                if (registration.StudentId != studentGuard.Value)
+                {
+                    return Result<RegistrationResponse>.Failure(ErrorKind.Forbidden, "Không có quyền hủy.", "Bạn chỉ được hủy đơn đăng ký của chính mình.");
+                }
+
+                if (registration.Status is not (RegistrationStatus.Pending or RegistrationStatus.Approved))
+                {
+                    return Result<RegistrationResponse>.Failure(ErrorKind.Conflict, "Không thể hủy đơn.", "Chỉ đơn đang chờ duyệt hoặc đã duyệt mới có thể hủy.");
+                }
+
+                if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled || utcNow >= activity.RegistrationDeadline)
+                {
+                    return Result<RegistrationResponse>.Failure(ErrorKind.Conflict, "Đã quá hạn hủy đăng ký.", "Chỉ được phép hủy đăng ký trước thời hạn đăng ký của hoạt động.");
+                }
+
+                registration.Cancel(utcNow);
+                await unitOfWork.SaveChangesAsync(ct);
+
+                return Result<RegistrationResponse>.Success(MapToResponse(registration, activity.Title, registration.Student));
+            }
+
+            var ownership = OwnershipGuard.EnsureOrganizerOwnsResource(currentUser, activity.OrganizationId);
+            if (!ownership.IsSuccess)
+            {
+                return Result<RegistrationResponse>.Failure(ownership.Error!.Kind, ownership.Error.Title, ownership.Error.Detail);
+            }
+
+            if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled)
+            {
+                return Result<RegistrationResponse>.Failure(ErrorKind.Conflict, "Hoạt động đã kết thúc.", "Không thể duyệt hoặc từ chối khi hoạt động đã chốt hoặc đã hủy.");
+            }
+
+            if (registration.Status != RegistrationStatus.Pending)
+            {
+                return Result<RegistrationResponse>.Failure(ErrorKind.Conflict, "Đơn đã được xử lý.", "Chỉ đơn ở trạng thái chờ duyệt mới có thể duyệt hoặc từ chối.");
+            }
+
+            if (normalizedStatus == "approved")
+            {
+                var approvedCount = await registrationRepository.CountApprovedAsync(activity.Id, ct);
+                if (approvedCount >= activity.Capacity)
+                {
+                    return Result<RegistrationResponse>.Failure(
+                        ErrorKind.Conflict,
+                        "Đã đủ số lượng được duyệt.",
+                        "Hoạt động đã hết chỗ trống để duyệt thêm sinh viên.");
+                }
+
+                registration.Approve(currentUser.UserId.Value, request.Reason, utcNow);
+                pendingNotification = (
+                    registration.StudentId,
+                    "Đăng ký đã được duyệt",
+                    $"Đơn đăng ký tham gia \"{activity.Title}\" của bạn đã được Ban tổ chức duyệt.");
+            }
+            else
+            {
+                registration.Reject(currentUser.UserId.Value, request.Reason!, utcNow);
+                pendingNotification = (
+                    registration.StudentId,
+                    "Đăng ký bị từ chối",
+                    $"Đơn đăng ký tham gia \"{activity.Title}\" bị từ chối. Lý do: {registration.DecisionReason}");
+            }
+
+            await unitOfWork.SaveChangesAsync(ct);
+            return Result<RegistrationResponse>.Success(MapToResponse(registration, activity.Title, registration.Student));
+        }, cancellationToken);
+
+        if (txResult.IsSuccess && pendingNotification is not null)
+        {
+            await notificationService.SendAsync(
+                pendingNotification.Value.RecipientUserId,
+                pendingNotification.Value.Title,
+                pendingNotification.Value.Message,
+                cancellationToken);
+        }
+
+        return txResult;
+    }
+
+    public async Task<Result<IReadOnlyList<RegistrationResponse>>> GetMyRegistrationsAsync(CancellationToken cancellationToken = default)
+    {
+        var studentGuard = OwnershipGuard.EnsureStudent(currentUser);
+        if (!studentGuard.IsSuccess)
+        {
+            return Result<IReadOnlyList<RegistrationResponse>>.Failure(studentGuard.Error!.Kind, studentGuard.Error.Title, studentGuard.Error.Detail);
+        }
+
+        var items = await registrationRepository.GetByStudentIdAsync(studentGuard.Value, onlyCompleted: false, cancellationToken);
+        var mapped = items.Select(r => MapToResponse(r, r.Activity.Title, r.Student)).ToList();
+        return Result<IReadOnlyList<RegistrationResponse>>.Success(mapped);
+    }
+
+    public async Task<Result<StudentHistorySummaryResponse>> GetMyHistoryAsync(CancellationToken cancellationToken = default)
+    {
+        var studentGuard = OwnershipGuard.EnsureStudent(currentUser);
+        if (!studentGuard.IsSuccess)
+        {
+            return Result<StudentHistorySummaryResponse>.Failure(studentGuard.Error!.Kind, studentGuard.Error.Title, studentGuard.Error.Detail);
+        }
+
+        var completedItems = await registrationRepository.GetByStudentIdAsync(studentGuard.Value, onlyCompleted: true, cancellationToken);
+        var historyItems = completedItems
+            .Select(r => new StudentHistoryItemResponse(
+                r.Id.ToString(),
+                r.ActivityId.ToString(),
+                r.Activity.Title,
+                r.Activity.Category,
+                r.Activity.StartsAt,
+                r.Activity.EndsAt,
+                r.AttendanceStatus.ToWire(),
+                r.RecordedHours ?? 0m))
+            .ToList();
+
+        var totalHours = historyItems.Sum(x => x.RecordedHours);
+        return Result<StudentHistorySummaryResponse>.Success(new StudentHistorySummaryResponse(
+            totalHours,
+            historyItems.Count,
+            historyItems));
+    }
+
+    public async Task<Result<IReadOnlyList<RegistrationResponse>>> GetActivityRegistrationsAsync(Guid activityId, CancellationToken cancellationToken = default)
+    {
+        var activity = await activityRepository.GetByIdAsync(activityId, includeOrganization: false, cancellationToken);
+        if (activity is null)
+        {
+            return Result<IReadOnlyList<RegistrationResponse>>.Failure(ErrorKind.NotFound, "Không tìm thấy hoạt động.", "Hoạt động không tồn tại.");
+        }
+
+        var ownership = OwnershipGuard.EnsureOrganizerOwnsResource(currentUser, activity.OrganizationId);
+        if (!ownership.IsSuccess)
+        {
+            return Result<IReadOnlyList<RegistrationResponse>>.Failure(ownership.Error!.Kind, ownership.Error.Title, ownership.Error.Detail);
+        }
+
+        var items = await registrationRepository.GetByActivityIdAsync(activityId, cancellationToken);
+        var mapped = items.Select(r => MapToResponse(r, activity.Title, r.Student)).ToList();
+        return Result<IReadOnlyList<RegistrationResponse>>.Success(mapped);
+    }
+
+    private static RegistrationResponse MapToResponse(ActivityRegistration r, string activityTitle, User student) => new(
+        r.Id.ToString(),
+        r.ActivityId.ToString(),
+        activityTitle,
+        r.StudentId.ToString(),
+        student.FullName,
+        student.StudentCode,
+        r.Status.ToWire(),
+        r.DecisionReason,
+        r.AttendanceStatus.ToWire(),
+        r.CheckedInAt,
+        r.RecordedHours,
+        r.CreatedAt,
+        r.UpdatedAt);
+}
