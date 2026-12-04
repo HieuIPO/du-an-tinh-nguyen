@@ -2,6 +2,8 @@
 
 Nhánh tích hợp `integration/backend-hieu` ghép backend Hậu/Huy và frontend Hiếu. Backend .NET 11 có một `ApplicationDbContext` cho xác thực, hoạt động, đăng ký, điểm danh, thông báo, phản hồi và báo cáo. Frontend Next.js 16 có các trang hai vai trò dùng API thật trong `DATA_MODE=api`; giao diện mẫu chỉ dành cho phát triển. **Đã build/test và kiểm thử một số luồng end-to-end qua giao diện `/browser` tích hợp với SQLExpress database dùng một lần.** Đã kiểm tra đăng nhập hai vai trò, phân quyền, hồ sơ, hoạt động, đăng ký/duyệt/từ chối, điểm danh QR thủ công, thông báo, phản hồi và tải XLSX. Chưa kiểm tra toàn bộ tình huống; không xem đây là bản sẵn sàng triển khai production.
 
+**Theo dõi việc đã làm/chưa làm:** [Tiến độ tích hợp dự án](docs/TIEN_DO_DU_AN.md). Cập nhật checklist này khi hoàn tất một việc và ghi kèm bằng chứng kiểm thử.
+
 ## Chạy frontend
 
 Yêu cầu Node 26.14.0, npm 11.21.3 (xem `.nvmrc`, `frontend/package.json`). Từ thư mục repo:
