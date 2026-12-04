@@ -214,6 +214,6 @@ public sealed class FeedbackService(
             Items: items,
             Page: page,
             PageSize: pageSize,
-            Total: total);
+            TotalCount: total);
     }
 }

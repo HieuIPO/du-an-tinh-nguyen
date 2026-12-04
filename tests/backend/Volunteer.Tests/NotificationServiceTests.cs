@@ -48,7 +48,7 @@ public sealed class NotificationServiceTests
         Assert.Equal(0, await service.GetUnreadCountAsync(VolunteerDbSeeder.StudentAnId));
 
         var list = await service.GetUserNotificationsAsync(VolunteerDbSeeder.StudentAnId, page: 1, pageSize: 10, isRead: true);
-        Assert.Equal(1, list.Total);
+        Assert.Equal(1, list.TotalCount);
         Assert.True(list.Items[0].IsRead);
         Assert.NotNull(list.Items[0].ReadAt);
     }

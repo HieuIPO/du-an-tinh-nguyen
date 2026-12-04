@@ -127,7 +127,7 @@ public sealed class FeedbacksAndReportsApiTests
             $"/api/v1/activities/{VolunteerDbSeeder.ActivityLibrarySupportId}/feedbacks");
 
         Assert.NotNull(list);
-        Assert.Equal(1, list.Total);
+        Assert.Equal(1, list.TotalCount);
         Assert.Single(list.Items);
     }
 

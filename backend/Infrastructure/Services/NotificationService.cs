@@ -214,7 +214,7 @@ public sealed class NotificationService(
             Items: items,
             Page: page,
             PageSize: pageSize,
-            Total: total);
+            TotalCount: total);
     }
 
     public Task<int> GetUnreadCountAsync(Guid currentUserId, CancellationToken cancellationToken = default)

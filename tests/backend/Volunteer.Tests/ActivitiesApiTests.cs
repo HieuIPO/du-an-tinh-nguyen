@@ -1,9 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Volunteer.Application.Activities;
 using Volunteer.Application.Common;
+using Volunteer.Domain.Entities;
+using Volunteer.Infrastructure.Persistence;
 using Volunteer.Infrastructure.Persistence.Seed;
 
 namespace Volunteer.Tests;
@@ -42,7 +46,7 @@ public sealed class ActivitiesApiTests
         Assert.NotNull(page1);
         Assert.Equal(1, page1.Page);
         Assert.Equal(2, page1.PageSize);
-        Assert.Equal(4, page1.Total);
+        Assert.Equal(4, page1.TotalCount);
         Assert.Equal(2, page1.Items.Count);
         Assert.All(page1.Items, item => Assert.Contains(item.Status, new[] { "open", "closed", "completed" }));
 
@@ -51,7 +55,7 @@ public sealed class ActivitiesApiTests
 
         Assert.NotNull(page2);
         Assert.Equal(2, page2.Page);
-        Assert.Equal(4, page2.Total);
+        Assert.Equal(4, page2.TotalCount);
         Assert.Equal(2, page2.Items.Count);
         Assert.DoesNotContain(page2.Items, x => page1.Items.Any(p1 => p1.Id == x.Id));
     }
@@ -70,7 +74,7 @@ public sealed class ActivitiesApiTests
 
         Assert.NotNull(emptyMatch);
         Assert.Empty(emptyMatch.Items);
-        Assert.Equal(0, emptyMatch.Total);
+        Assert.Equal(0, emptyMatch.TotalCount);
         Assert.Equal(1, emptyMatch.Page);
         Assert.Equal(12, emptyMatch.PageSize);
 
@@ -78,7 +82,7 @@ public sealed class ActivitiesApiTests
             "/api/v1/activities?page=1&pageSize=12&search=&category=");
 
         Assert.NotNull(blankFilterParams);
-        Assert.Equal(4, blankFilterParams.Total);
+        Assert.Equal(4, blankFilterParams.TotalCount);
     }
 
     [Fact]
@@ -125,5 +129,89 @@ public sealed class ActivitiesApiTests
         Assert.True(ownerDraftDetail.IsOwnerOrganization);
         Assert.Equal("draft", ownerDraftDetail.Status);
         Assert.Equal("nhap", ownerDraftDetail.BusinessStatus);
+    }
+
+    [Fact]
+    public async Task GetActivities_WireJsonUsesTotalCount_And_ComputesApprovedCountDynamically()
+    {
+        await using var factory = new VolunteerWebApplicationFactory(seedWithVolunteerSeeder: true);
+        using var client = factory.CreateClient();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var pendingReg = ActivityRegistration.CreatePending(
+                VolunteerDbSeeder.ActivityGreenSundayId,
+                VolunteerDbSeeder.StudentChiId,
+                DateTimeOffset.UtcNow);
+            var approvedReg = ActivityRegistration.CreatePending(
+                VolunteerDbSeeder.ActivityGreenSundayId,
+                VolunteerDbSeeder.StudentBinhId,
+                DateTimeOffset.UtcNow);
+            approvedReg.Approve(VolunteerDbSeeder.OrganizerDtnId, null, DateTimeOffset.UtcNow);
+            db.ActivityRegistrations.AddRange(pendingReg, approvedReg);
+            await db.SaveChangesAsync();
+        }
+
+        var token = VolunteerWebApplicationFactory.CreateJwtToken(VolunteerDbSeeder.StudentAnId, "student");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var response = await client.GetAsync("/api/v1/activities?page=1&pageSize=12&search=chu%20nhat%20xanh");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(doc.RootElement.TryGetProperty("totalCount", out var totalCountProp));
+        Assert.False(doc.RootElement.TryGetProperty("total", out _));
+        Assert.Equal(1, totalCountProp.GetInt32());
+
+        var items = doc.RootElement.GetProperty("items");
+        Assert.Equal(1, items.GetArrayLength());
+        Assert.Equal(2, items[0].GetProperty("approvedCount").GetInt32()); // An (seed) + Binh (approved), excluding Chi (pending)
+
+        var detail = await client.GetFromJsonAsync<ActivityDetailDto>(
+            $"/api/v1/activities/{VolunteerDbSeeder.ActivityGreenSundayId}");
+        Assert.NotNull(detail);
+        Assert.Equal(2, detail.ApprovedCount);
+    }
+
+    [Fact]
+    public async Task GetActivities_MineOnlyAndInvalidQueries_EnforceOwnershipAndValidation()
+    {
+        await using var factory = new VolunteerWebApplicationFactory(seedWithVolunteerSeeder: true);
+        using var client = factory.CreateClient();
+
+        var studentToken = VolunteerWebApplicationFactory.CreateJwtToken(VolunteerDbSeeder.StudentAnId, "student");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", studentToken);
+
+        var studentMineResp = await client.GetAsync("/api/v1/activities?mineOnly=true");
+        Assert.Equal(HttpStatusCode.Forbidden, studentMineResp.StatusCode);
+
+        var invalidPageResp = await client.GetAsync("/api/v1/activities?page=0&pageSize=12");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidPageResp.StatusCode);
+
+        var invalidPageSizeResp = await client.GetAsync("/api/v1/activities?page=1&pageSize=51");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidPageSizeResp.StatusCode);
+
+        var invalidStatusResp = await client.GetAsync("/api/v1/activities?status=invalid_status");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidStatusResp.StatusCode);
+
+        var dtnToken = VolunteerWebApplicationFactory.CreateJwtToken(
+            VolunteerDbSeeder.OrganizerDtnId,
+            "organizer",
+            VolunteerDbSeeder.OrgVolunteerTeamId);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", dtnToken);
+
+        var dtnMine = await client.GetFromJsonAsync<PagedResult<ActivitySummaryDto>>(
+            "/api/v1/activities?mineOnly=true");
+        Assert.NotNull(dtnMine);
+        Assert.All(dtnMine.Items, item => Assert.Equal("Đội tình nguyện sinh viên", item.OrganizationName));
+        Assert.Contains(dtnMine.Items, item => item.Status == "draft");
+        Assert.DoesNotContain(dtnMine.Items, item => item.Id == VolunteerDbSeeder.ActivityCancelledParkId.ToString());
+
+        var dtnDrafts = await client.GetFromJsonAsync<PagedResult<ActivitySummaryDto>>(
+            "/api/v1/activities?mineOnly=false&status=draft");
+        Assert.NotNull(dtnDrafts);
+        Assert.Single(dtnDrafts.Items);
+        Assert.Equal(VolunteerDbSeeder.ActivityDraftSpringId.ToString(), dtnDrafts.Items[0].Id);
     }
 }

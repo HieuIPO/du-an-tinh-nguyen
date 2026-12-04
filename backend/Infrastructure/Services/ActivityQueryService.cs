@@ -129,7 +129,7 @@ public sealed class ActivityQueryService(
             Items: items,
             Page: query.Page,
             PageSize: query.PageSize,
-            Total: total);
+            TotalCount: total);
     }
 
     public async Task<ActivityDetailDto> GetActivityByIdAsync(
