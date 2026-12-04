@@ -39,25 +39,20 @@ builder.Services
     .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
     .AddCheck<DatabaseReadinessHealthCheck>("database", tags: ["ready"]);
 
-var jwtSection = builder.Configuration.GetSection("Jwt");
-var signingKey = jwtSection["SigningKey"];
-if (string.IsNullOrWhiteSpace(signingKey) || Encoding.UTF8.GetByteCount(signingKey) < 32)
-{
-    if (builder.Environment.IsProduction())
-    {
-        throw new InvalidOperationException("Bắt buộc cấu hình biến môi trường Jwt__SigningKey tối thiểu 32 byte khi chạy Production.");
-    }
-
-    signingKey = "dev-local-fallback-key-do-not-use-in-production-32bytes!";
-}
-
-var issuer = jwtSection["Issuer"] ?? "Volunteer.WebAPI";
-var audience = jwtSection["Audience"] ?? "Volunteer.Client";
-
+// Trì hoãn đọc Jwt từ IConfiguration qua Options để nhận cả override từ WebApplicationFactory / host config
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
+    .AddJwtBearer();
+
+builder.Services
+    .AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IConfiguration, IHostEnvironment>((options, configuration, env) =>
     {
+        var jwtSection = configuration.GetSection("Jwt");
+        var signingKey = ResolveSigningKey(jwtSection["SigningKey"], env);
+        var issuer = string.IsNullOrWhiteSpace(jwtSection["Issuer"]) ? "Volunteer.WebAPI" : jwtSection["Issuer"];
+        var audience = string.IsNullOrWhiteSpace(jwtSection["Audience"]) ? "Volunteer.Client" : jwtSection["Audience"];
+
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
@@ -107,6 +102,8 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
+_ = ResolveSigningKey(app.Configuration["Jwt:SigningKey"], app.Environment);
+
 app.UseExceptionHandler();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -143,5 +140,20 @@ if (app.Configuration.GetValue<bool>("Database:AutoMigrateAndSeed"))
 
 app.Run();
 return 0;
+
+static string ResolveSigningKey(string? configuredKey, IHostEnvironment environment)
+{
+    if (string.IsNullOrWhiteSpace(configuredKey) || Encoding.UTF8.GetByteCount(configuredKey) < 32)
+    {
+        if (environment.IsProduction())
+        {
+            throw new InvalidOperationException("Bắt buộc cấu hình biến môi trường Jwt__SigningKey tối thiểu 32 byte khi chạy Production.");
+        }
+
+        return "dev-local-fallback-key-do-not-use-in-production-32bytes!";
+    }
+
+    return configuredKey;
+}
 
 public partial class Program;
