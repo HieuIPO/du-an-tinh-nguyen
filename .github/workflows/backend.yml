@@ -1,0 +1,62 @@
+name: Backend CI
+
+on:
+  push:
+    branches:
+      - main
+      - member/huy-database-api
+      - member/hau-backend
+    paths:
+      - "backend/**"
+      - "tests/backend/**"
+      - "Volunteer.slnx"
+      - "global.json"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "tests/backend/**"
+      - "Volunteer.slnx"
+      - "global.json"
+      - ".github/workflows/backend.yml"
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Lưu ý: cần kiểm kênh phát hành SDK 11.0.100 trên actions/setup-dotnet tại thời điểm chạy runner
+      # (nếu bản GA đã phát hành thì không cần cờ quality; nếu còn preview/rc thì cần kiểm tham số dotnet-quality)
+      - name: Setup .NET SDK from global.json
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('backend/**/*.csproj', 'tests/backend/**/*.csproj', 'global.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore dependencies
+        run: dotnet restore Volunteer.slnx
+
+      - name: Build solution
+        run: dotnet build Volunteer.slnx --configuration Release --no-restore
+
+      - name: Run backend xUnit tests
+        run: dotnet test Volunteer.slnx --configuration Release --no-build --verbosity normal

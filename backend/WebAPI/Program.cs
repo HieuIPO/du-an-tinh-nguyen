@@ -2,8 +2,11 @@ using System.Diagnostics;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Volunteer.Application.Abstractions;
@@ -14,9 +17,28 @@ using Volunteer.Application.Features.Profile;
 using Volunteer.Application.Features.Registrations;
 using Volunteer.Infrastructure;
 using Volunteer.Infrastructure.Persistence;
+using Volunteer.Infrastructure.Persistence.Seed;
 using Volunteer.Infrastructure.Security;
+using Volunteer.WebAPI.Infrastructure;
 using Volunteer.WebAPI.Middleware;
 using Volunteer.WebAPI.Services;
+
+// Chế độ probe nội bộ cho HEALTHCHECK trong container không cần cài thêm curl/wget
+if (args.Contains("--healthcheck") || args.Contains("--healthcheck-ready"))
+{
+    var endpoint = args.Contains("--healthcheck-ready") ? "/health/ready" : "/health/live";
+    var port = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS")?.Split(';').FirstOrDefault() ?? "8080";
+    using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+    try
+    {
+        using var response = await httpClient.GetAsync($"http://127.0.0.1:{port}{endpoint}");
+        return response.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch
+    {
+        return 1;
+    }
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -39,6 +61,11 @@ builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IFinalizationService, FinalizationService>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
+
+builder.Services
+    .AddHealthChecks()
+    .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
+    .AddCheck<DatabaseReadinessHealthCheck>("database", tags: ["ready"]);
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -159,6 +186,31 @@ if ((app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing")
     var dateTimeProvider = scope.ServiceProvider.GetRequiredService<IDateTimeProvider>();
     await DevDataSeeder.SeedDevelopmentAsync(dbContext, passwordHasher, dateTimeProvider);
 }
+else if (!app.Environment.IsProduction()
+    && app.Configuration.GetValue<bool>("Database:AutoMigrateAndSeed"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    if (dbContext.Database.IsRelational())
+    {
+        if (dbContext.Database.GetMigrations().Any())
+        {
+            await dbContext.Database.MigrateAsync();
+        }
+        else
+        {
+            await dbContext.Database.EnsureCreatedAsync();
+        }
+    }
+    else
+    {
+        await dbContext.Database.EnsureCreatedAsync();
+    }
+
+    var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+    var dateTimeProvider = scope.ServiceProvider.GetRequiredService<IDateTimeProvider>();
+    await VolunteerDbSeeder.SeedAsync(dbContext, passwordHasher, dateTimeProvider);
+}
 
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
 {
@@ -170,9 +222,21 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
+app.MapHealthChecks("/health/live", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("live")
+}).AllowAnonymous();
+
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready")
+}).AllowAnonymous();
+
+app.MapHealthChecks("/health").AllowAnonymous();
+
 app.MapControllers();
 
-app.Run();
+await app.RunAsync();
+return 0;
 
 public partial class Program;

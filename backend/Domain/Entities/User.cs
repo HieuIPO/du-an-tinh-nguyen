@@ -26,6 +26,7 @@ public sealed class User : BaseEntity
     public bool IsActive { get; private set; } = true;
 
     public ICollection<RefreshToken> RefreshTokens { get; private set; } = new List<RefreshToken>();
+    public ICollection<Notification> Notifications { get; private set; } = new List<Notification>();
 
     private User()
     {

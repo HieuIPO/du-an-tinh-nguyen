@@ -14,18 +14,27 @@ internal sealed class ActivityConfiguration : IEntityTypeConfiguration<Activity>
         builder.Property(a => a.Id).ValueGeneratedNever();
 
         builder.Property(a => a.Title).IsRequired().HasMaxLength(200);
-        builder.Property(a => a.Description).IsRequired().HasMaxLength(2000);
+        builder.Property(a => a.Description).IsRequired().HasMaxLength(4000);
         builder.Property(a => a.Category).IsRequired().HasMaxLength(100);
-        builder.Property(a => a.Location).IsRequired().HasMaxLength(250);
+        builder.Property(a => a.Location).IsRequired().HasMaxLength(300);
+        builder.Property(a => a.SearchText).IsRequired().HasMaxLength(1000).IsUnicode(false);
         builder.Property(a => a.Capacity).IsRequired();
         builder.Property(a => a.ExpectedHours).HasPrecision(5, 2).IsRequired();
         builder.Property(a => a.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
 
         builder.HasIndex(a => new { a.OrganizationId, a.Status });
+        builder.HasIndex(a => new { a.Status, a.StartsAt });
+        builder.HasIndex(a => new { a.Category, a.Status });
+        builder.HasIndex(a => a.SearchText);
 
         builder.HasOne(a => a.Organization)
             .WithMany()
             .HasForeignKey(a => a.OrganizationId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(a => a.CreatedByUserId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Volunteer.Application.Common;
 
 namespace Volunteer.WebAPI.Middleware;
 
@@ -12,6 +13,28 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
         CancellationToken cancellationToken)
     {
         var traceId = Activity.Current?.Id ?? httpContext.TraceIdentifier;
+
+        if (exception is AppException appException)
+        {
+            logger.LogWarning(
+                "Business exception ({StatusCode}): {Detail}. TraceId: {TraceId}",
+                appException.StatusCode,
+                appException.Detail,
+                traceId);
+
+            var appProblem = new ProblemDetails
+            {
+                Status = appException.StatusCode,
+                Title = appException.Title,
+                Detail = appException.Detail
+            };
+            appProblem.Extensions["traceId"] = traceId;
+
+            httpContext.Response.StatusCode = appException.StatusCode;
+            await httpContext.Response.WriteAsJsonAsync(appProblem, cancellationToken);
+            return true;
+        }
+
         logger.LogError(exception, "Unhandled exception occurred. TraceId: {TraceId}", traceId);
 
         var problem = new ProblemDetails

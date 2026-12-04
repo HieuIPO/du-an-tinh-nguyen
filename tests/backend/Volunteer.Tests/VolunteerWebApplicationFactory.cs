@@ -1,10 +1,14 @@
 using System.Collections.Concurrent;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.IdentityModel.Tokens;
 using Volunteer.Application.Abstractions;
 using Volunteer.Infrastructure.Persistence;
 
@@ -30,8 +34,14 @@ public sealed class RecordingNotificationService : INotificationService
     }
 }
 
-public sealed class VolunteerWebApplicationFactory : WebApplicationFactory<Program>
+public sealed class VolunteerWebApplicationFactory(
+    bool seedWithVolunteerSeeder = false,
+    bool useRealNotifications = false) : WebApplicationFactory<Program>
 {
+    public const string TestIssuer = "Volunteer.WebAPI";
+    public const string TestAudience = "Volunteer.Frontend";
+    public const string TestSigningKey = "IntegrationTest-SigningKey-Must-Be-Longer-Than-32Bytes!";
+
     private readonly string _databaseName = $"VolunteerInMemoryTests_{Guid.NewGuid():N}";
 
     public ControllableDateTimeProvider Clock { get; } = new();
@@ -42,12 +52,13 @@ public sealed class VolunteerWebApplicationFactory : WebApplicationFactory<Progr
         builder.UseEnvironment("Testing");
 
         builder.UseSetting("ConnectionStrings:DefaultConnection", "Server=(localdb)\\MSSQLLocalDB;Database=IgnoredInTest;Trusted_Connection=True;");
-        builder.UseSetting("Jwt:Issuer", "Volunteer.WebAPI");
-        builder.UseSetting("Jwt:Audience", "Volunteer.Frontend");
-        builder.UseSetting("Jwt:SigningKey", "IntegrationTest-SigningKey-Must-Be-Longer-Than-32Bytes!");
+        builder.UseSetting("Jwt:Issuer", TestIssuer);
+        builder.UseSetting("Jwt:Audience", TestAudience);
+        builder.UseSetting("Jwt:SigningKey", TestSigningKey);
         builder.UseSetting("Jwt:AccessTokenMinutes", "30");
         builder.UseSetting("Jwt:RefreshTokenDays", "2");
-        builder.UseSetting("SeedDevData", "true");
+        builder.UseSetting("SeedDevData", seedWithVolunteerSeeder ? "false" : "true");
+        builder.UseSetting("Database:AutoMigrateAndSeed", seedWithVolunteerSeeder ? "true" : "false");
         builder.UseSetting("RateLimiting:AuthPermitPerMinute", "500");
 
         builder.ConfigureServices(services =>
@@ -56,13 +67,45 @@ public sealed class VolunteerWebApplicationFactory : WebApplicationFactory<Progr
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
             services.RemoveAll<ApplicationDbContext>();
             services.RemoveAll<IDateTimeProvider>();
-            services.RemoveAll<INotificationService>();
 
             services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseInMemoryDatabase(_databaseName));
 
             services.AddSingleton<IDateTimeProvider>(Clock);
-            services.AddSingleton<INotificationService>(Notifications);
+
+            if (!useRealNotifications)
+            {
+                services.RemoveAll<INotificationService>();
+                services.AddSingleton<INotificationService>(Notifications);
+            }
         });
+    }
+
+    public static string CreateJwtToken(Guid userId, string role, Guid? organizationId = null)
+    {
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, userId.ToString()),
+            new("role", role)
+        };
+
+        if (organizationId.HasValue)
+        {
+            claims.Add(new("organization_id", organizationId.Value.ToString()));
+        }
+
+        var credentials = new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestSigningKey)),
+            SecurityAlgorithms.HmacSha256);
+
+        var token = new JwtSecurityToken(
+            issuer: TestIssuer,
+            audience: TestAudience,
+            claims: claims,
+            notBefore: DateTime.UtcNow.AddMinutes(-1),
+            expires: DateTime.UtcNow.AddHours(1),
+            signingCredentials: credentials);
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
 }

@@ -10,11 +10,13 @@ public sealed class Activity : BaseEntity
 {
     public Guid OrganizationId { get; private set; }
     public Organization Organization { get; private set; } = null!;
+    public Guid? CreatedByUserId { get; private set; }
 
     public string Title { get; private set; } = string.Empty;
     public string Description { get; private set; } = string.Empty;
     public string Category { get; private set; } = string.Empty;
     public string Location { get; private set; } = string.Empty;
+    public string SearchText { get; private set; } = string.Empty;
 
     public DateTimeOffset StartsAt { get; private set; }
     public DateTimeOffset EndsAt { get; private set; }
@@ -29,6 +31,8 @@ public sealed class Activity : BaseEntity
 
     public ICollection<ActivityRegistration> Registrations { get; private set; } = new List<ActivityRegistration>();
     public ICollection<AttendanceSession> AttendanceSessions { get; private set; } = new List<AttendanceSession>();
+    public ICollection<ActivityFeedback> Feedbacks { get; private set; } = new List<ActivityFeedback>();
+    public ICollection<Notification> Notifications { get; private set; } = new List<Notification>();
 
     private Activity()
     {
@@ -37,6 +41,7 @@ public sealed class Activity : BaseEntity
     private Activity(
         Guid id,
         Guid organizationId,
+        Guid? createdByUserId,
         string title,
         string description,
         string category,
@@ -51,6 +56,7 @@ public sealed class Activity : BaseEntity
         : base(id, utcNow)
     {
         OrganizationId = organizationId;
+        CreatedByUserId = createdByUserId;
         Title = title;
         Description = description;
         Category = category;
@@ -61,6 +67,7 @@ public sealed class Activity : BaseEntity
         Capacity = capacity;
         ExpectedHours = expectedHours;
         Status = status;
+        RebuildSearchText();
     }
 
     public static Activity Create(
@@ -76,7 +83,8 @@ public sealed class Activity : BaseEntity
         decimal expectedHours,
         ActivityStatus status,
         DateTimeOffset utcNow,
-        Guid? id = null)
+        Guid? id = null,
+        Guid? createdByUserId = null)
     {
         if (organizationId == Guid.Empty)
         {
@@ -104,6 +112,7 @@ public sealed class Activity : BaseEntity
         return new Activity(
             id ?? Guid.NewGuid(),
             organizationId,
+            createdByUserId,
             title.Trim(),
             description?.Trim() ?? string.Empty,
             category.Trim(),
@@ -115,6 +124,12 @@ public sealed class Activity : BaseEntity
             expectedHours,
             status,
             utcNow);
+    }
+
+    public void RebuildSearchText()
+    {
+        var combined = TextSearchHelper.NormalizeForSearch($"{Title} {Category} {Location} {Description}");
+        SearchText = combined.Length <= 1000 ? combined : combined[..1000];
     }
 
     public void MarkCompleted(Guid finalizedByUserId, DateTimeOffset utcNow)

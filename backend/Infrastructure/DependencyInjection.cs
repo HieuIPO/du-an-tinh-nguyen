@@ -3,6 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Volunteer.Application.Abstractions;
+using Volunteer.Application.Activities;
+using Volunteer.Application.Feedbacks;
+using Volunteer.Application.Notifications;
+using Volunteer.Application.Reports;
 using Volunteer.Infrastructure.Persistence;
 using Volunteer.Infrastructure.Persistence.Repositories;
 using Volunteer.Infrastructure.Security;
@@ -31,7 +35,14 @@ public static class DependencyInjection
             .ValidateOnStart();
 
         services.AddDbContext<ApplicationDbContext>(options =>
-            options.UseSqlServer(connectionString));
+            options.UseSqlServer(connectionString, sqlOptions =>
+            {
+                sqlOptions.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName);
+                sqlOptions.EnableRetryOnFailure(
+                    maxRetryCount: 5,
+                    maxRetryDelay: TimeSpan.FromSeconds(10),
+                    errorNumbersToAdd: null);
+            }));
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
@@ -45,7 +56,12 @@ public static class DependencyInjection
         services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
         services.AddSingleton<IPasswordHasher, AspNetPasswordHasher>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
-        services.AddScoped<INotificationService, NoOpNotificationService>();
+
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<INotificationInboxService, NotificationService>();
+        services.AddScoped<IActivityQueryService, ActivityQueryService>();
+        services.AddScoped<IFeedbackService, FeedbackService>();
+        services.AddScoped<IReportQueryService, ReportQueryService>();
 
         return services;
     }

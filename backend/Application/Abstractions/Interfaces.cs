@@ -97,9 +97,18 @@ public interface IUnitOfWork
 }
 
 /// <summary>
-/// Hợp đồng dịch vụ thông báo in-process giữa module Hậu (duyệt/chốt giờ) và module Huy (Thông báo).
+/// Hợp đồng dịch vụ thông báo in-process giữa module nghiệp vụ (duyệt/chốt giờ) và module Thông báo.
 /// </summary>
 public interface INotificationService
 {
     Task SendAsync(Guid recipientUserId, string title, string message, CancellationToken cancellationToken = default);
+
+    Task SendAsync(
+        Guid recipientUserId,
+        Guid? activityId,
+        NotificationType type,
+        string title,
+        string message,
+        CancellationToken cancellationToken = default)
+        => SendAsync(recipientUserId, title, message, cancellationToken);
 }
