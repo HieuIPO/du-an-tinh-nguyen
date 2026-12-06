@@ -24,14 +24,15 @@ Không lưu mật khẩu hoặc khóa ký thật trong `appsettings.json` hay đ
 | `Database__AutoMigrateAndSeed` | `AUTO_MIGRATE_AND_SEED` | Không (`false`, mặc định `true` ở Development/Compose) | Ưu tiên hơn `SeedDevData`: tự `Migrate`/`EnsureCreated` và nạp `VolunteerDbSeeder` khi không phải Production (nếu DB chưa có dữ liệu `Organizations`) |
 | `ASPNETCORE_ENVIRONMENT` | `ASPNETCORE_ENVIRONMENT` | Không | `Development` / `Staging` / `Production` |
 
-> **Lưu ý về EF Core Migrations & Production:** Ở môi trường ngoại tuyến / bị chặn TLS tới NuGet (`NU1301`), không cài được `dotnet-ef` 11.0.0 để sinh thư mục `Migrations/`. Khi `ASPNETCORE_ENVIRONMENT=Production`, backend **không** tự chạy `EnsureCreated` hay `AutoMigrateAndSeed`; cần sinh migration bằng `dotnet-ef` 11 trên máy có kết nối NuGet hợp lệ trước khi triển khai Production. Trong Development/Testing trên SQL Server Express cục bộ, có thể chạy trực tiếp với tên DB dùng một lần bằng biến môi trường `ConnectionStrings__DefaultConnection` và `Database__AutoMigrateAndSeed=true`, `SeedDevData=false`.
+> **EF Core Migrations & Công cụ cục bộ:** Dự án đã ghim `dotnet-ef 11.0.0` trong [dotnet-tools.json](../dotnet-tools.json) và có sẵn Initial Migration tại `Infrastructure/Persistence/Migrations/20261206021920_InitialCreate.cs`. Chạy `dotnet tool restore` ở gốc repo để sử dụng `dotnet tool run dotnet-ef` mà không sửa cấu hình hệ thống. Khi `ASPNETCORE_ENVIRONMENT=Production`, backend **không** tự chạy `EnsureCreated` hay `AutoMigrateAndSeed`; cần áp migration có kiểm soát trước khi triển khai. Trong Development/Testing, có thể chạy trực tiếp với SQL Server cục bộ (`ConnectionStrings__DefaultConnection`) và `Database__AutoMigrateAndSeed=true`, `SeedDevData=false`.
 
 ## 3. Chạy và kiểm thử trên máy
 
 Từ thư mục gốc repo:
 
 ```powershell
-# Chạy API Development (dùng SDK 11.0.100 portable nếu đã cài ở ../runtime-dotnet)
+# Khôi phục tool cục bộ (dotnet-ef 11.0.0) và chạy API Development
+dotnet tool restore
 ./Start-Backend.ps1
 ```
 
@@ -39,9 +40,13 @@ Hoặc dùng `dotnet` trực tiếp với `Volunteer.slnx`:
 
 ```powershell
 dotnet restore Volunteer.slnx
-dotnet build Volunteer.slnx
-dotnet test Volunteer.slnx --filter "FullyQualifiedName!~SqlServerIntegrationTests"
+dotnet build Volunteer.slnx -c Release
+dotnet test Volunteer.slnx -c Release
 ```
+
+*(Mặc định `SqlServerIntegrationTests` kết nối `MSI\MSSQLSERVER01`; nếu máy dùng SQL Server Express hãy đặt `$env:VOLUNTEER_TEST_SQL_SERVER = ".\SQLEXPRESS"`, hoặc lọc bỏ với `--filter "FullyQualifiedName!~SqlServerIntegrationTests"`.)*
+
+Chi tiết báo cáo kỹ thuật và hướng dẫn từng thành viên xem tại [Hau_BaoCao_Migration_Excel3Sheet_QR_v02.md](../docs/handover-hau/Hau_BaoCao_Migration_Excel3Sheet_QR_v02.md).
 
 ## 4. Đầu mối API (`/api/v1/*`)
 

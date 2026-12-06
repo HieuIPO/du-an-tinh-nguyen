@@ -1,5 +1,14 @@
 # Tài liệu bàn giao & Hướng dẫn phối hợp cho các thành viên tiếp theo
 
+> [!IMPORTANT]
+> **Cập nhật phiên bản hợp nhất mới nhất (06/12/2026 — nhánh `integration/backend-hieu`):**
+> Phần nội dung bên dưới là ghi chú lịch sử từ giai đoạn khởi tạo của nhánh `member/huy-database-api`. Kể từ sau hợp nhất Hậu–Huy–Hiếu trên `integration/backend-hieu`, nhóm thống nhất dùng:
+> - **1 `ApplicationDbContext` duy nhất** (9 bảng, bỏ `AttendanceRecords` và `ApprovedCount`).
+> - **`PagedResult<T>`** trả trường tổng `totalCount` (khớp `frontend/src/types/domain.ts`).
+> - **Local `dotnet-ef 11.0.0`** tại `dotnet-tools.json` (`dotnet tool restore`) và Initial Migration tại `backend/Infrastructure/Persistence/Migrations/20261206021920_InitialCreate.cs`.
+> - **Xuất Excel 3 sheet** (`TongQuan`, `DanhSachSinhVien`, `ThongKeKhoa`).
+> - Xem báo cáo kỹ thuật và hướng dẫn chạy/test chi tiết mới nhất tại [Hau_BaoCao_Migration_Excel3Sheet_QR_v02.md](handover-hau/Hau_BaoCao_Migration_Excel3Sheet_QR_v02.md) và [TIEN_DO_DU_AN.md](TIEN_DO_DU_AN.md).
+
 Tài liệu này tổng hợp toàn bộ phần nền CSDL, Backend API, Dịch vụ dùng chung và Hạ tầng do **Nguyễn Minh Huy** thực hiện trên nhánh `member/huy-database-api`, giúp **Hậu**, **Hiếu**, **Thịnh** và **Hân** lấy code về ghép nối mà không bị xung đột hay lệch quy ước.
 
 ---
