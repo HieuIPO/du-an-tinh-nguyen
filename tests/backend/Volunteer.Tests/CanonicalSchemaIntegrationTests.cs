@@ -26,6 +26,8 @@ public sealed class CanonicalSchemaIntegrationTests
             .Options;
 
         using var db = new ApplicationDbContext(options);
+        Assert.NotEmpty(db.Database.GetMigrations());
+        Assert.False(db.Database.HasPendingModelChanges());
         var ddl = db.Database.GenerateCreateScript();
 
         Assert.Contains("CREATE TABLE [Organizations]", ddl);

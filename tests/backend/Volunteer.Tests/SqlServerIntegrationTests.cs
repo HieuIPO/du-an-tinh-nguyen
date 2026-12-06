@@ -312,6 +312,8 @@ public sealed class SqlServerIntegrationTests
             using (var verifyScope = factory.Services.CreateScope())
             {
                 var db = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var appliedMigrations = (await db.Database.GetAppliedMigrationsAsync()).ToList();
+                Assert.Contains(appliedMigrations, m => m.Contains("InitialCreate", StringComparison.Ordinal));
                 var act = await db.Activities.AsNoTracking().SingleAsync(a => a.Id == raceActivityId);
                 var approvedTotal = await db.ActivityRegistrations.AsNoTracking()
                     .CountAsync(r => r.ActivityId == raceActivityId && r.Status == RegistrationStatus.Approved);

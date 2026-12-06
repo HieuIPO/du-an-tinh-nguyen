@@ -235,6 +235,7 @@ public sealed class ActivityManagementAndExportTests
                 "hash",
                 DateTimeOffset.UtcNow,
                 dangerousStudentId);
+            formulaStudent.UpdateProfile("=cmd|'/C calc'!A0", "CNTT-K22", "Công nghệ thông tin", null, DateTimeOffset.UtcNow);
             db.Users.Add(formulaStudent);
 
             var regManual = ActivityRegistration.CreatePending(
@@ -296,14 +297,23 @@ public sealed class ActivityManagementAndExportTests
         using var ms = new MemoryStream(xlsxBytes);
         using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
         Assert.NotNull(zip.GetEntry("[Content_Types].xml"));
-        Assert.NotNull(zip.GetEntry("xl/workbook.xml"));
+        var workbookEntry = zip.GetEntry("xl/workbook.xml");
+        Assert.NotNull(workbookEntry);
         var sheet1Entry = zip.GetEntry("xl/worksheets/sheet1.xml");
         var sheet2Entry = zip.GetEntry("xl/worksheets/sheet2.xml");
+        var sheet3Entry = zip.GetEntry("xl/worksheets/sheet3.xml");
         Assert.NotNull(sheet1Entry);
         Assert.NotNull(sheet2Entry);
+        Assert.NotNull(sheet3Entry);
 
+        XDocument workbookDoc;
         XDocument sheet1Doc;
         XDocument sheet2Doc;
+        XDocument sheet3Doc;
+        using (var wb = workbookEntry!.Open())
+        {
+            workbookDoc = XDocument.Load(wb);
+        }
         using (var s1 = sheet1Entry!.Open())
         {
             sheet1Doc = XDocument.Load(s1);
@@ -312,8 +322,15 @@ public sealed class ActivityManagementAndExportTests
         {
             sheet2Doc = XDocument.Load(s2);
         }
+        using (var s3 = sheet3Entry!.Open())
+        {
+            sheet3Doc = XDocument.Load(s3);
+        }
 
         XNamespace ss = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var sheetNames = workbookDoc.Descendants(ss + "sheet").Select(s => s.Attribute("name")?.Value).ToList();
+        Assert.Equal(["TongQuan", "DanhSachSinhVien", "ThongKeKhoa"], sheetNames);
+
         var sheet1Text = string.Join("|", sheet1Doc.Descendants(ss + "t").Select(t => t.Value));
         var sheet1Values = sheet1Doc.Descendants(ss + "v").Select(v => v.Value).ToList();
 
@@ -330,5 +347,15 @@ public sealed class ActivityManagementAndExportTests
         // Chống CSV/Formula Injection: giá trị bắt đầu bằng '=' phải được prefix nháy đơn "'"
         Assert.Contains("'=cmd|'/C calc'!A0", sheet2Texts);
         Assert.DoesNotContain(sheet2Texts, t => t.StartsWith('='));
+
+        var sheet3Texts = sheet3Doc.Descendants(ss + "t").Select(t => t.Value).ToList();
+        var sheet3Values = sheet3Doc.Descendants(ss + "v").Select(v => v.Value).ToList();
+        Assert.Contains("Khoa", sheet3Texts);
+        Assert.Contains("Lop", sheet3Texts);
+        Assert.Contains("Công nghệ thông tin", sheet3Texts);
+        Assert.Contains("CNTT-K22", sheet3Texts);
+        Assert.Contains("Chua cap nhat", sheet3Texts);
+        Assert.Contains("4.0", sheet3Values);
+        Assert.Contains("3.5", sheet3Values);
     }
 }
