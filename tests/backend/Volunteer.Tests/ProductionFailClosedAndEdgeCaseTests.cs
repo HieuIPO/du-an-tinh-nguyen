@@ -98,6 +98,7 @@ public sealed class ProductionFailClosedAndEdgeCaseTests
         await orgClient.PatchAsJsonAsync($"/api/v1/registrations/{reg!.Id}/status",
             new UpdateRegistrationStatusRequest("approved", null));
 
+        factory.Clock.Advance(TimeSpan.FromHours(3) + TimeSpan.FromMinutes(1));
         // Sinh viên chưa điểm danh (unmarked) -> truyền custom hours phải bị từ chối (400)
         var invalidOverride = await orgClient.PostAsJsonAsync(
             $"/api/v1/activities/{activityId}/finalize",

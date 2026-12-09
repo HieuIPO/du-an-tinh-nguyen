@@ -87,13 +87,13 @@ public sealed class RegistrationService(
                 }
             }
 
-            var occupiedSlots = await registrationRepository.CountOccupiedSlotsAsync(activityId, ct);
-            if (occupiedSlots >= activity.Capacity)
+            var approvedCount = await registrationRepository.CountApprovedAsync(activityId, ct);
+            if (approvedCount >= activity.Capacity)
             {
                 return Result<RegistrationResponse>.Failure(
                     ErrorKind.Conflict,
                     "Hoạt động đã đủ số lượng.",
-                    "Số lượng đăng ký (chờ duyệt và đã duyệt) đã đạt sức chứa tối đa.");
+                    "Số đơn đã duyệt đã đạt sức chứa tối đa.");
             }
 
             ActivityRegistration target;

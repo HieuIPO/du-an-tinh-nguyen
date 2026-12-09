@@ -16,10 +16,10 @@
    - JWT Access Token (30 phút) + Refresh Token (2 ngày) lưu mã băm SHA-256, xoay vòng theo `FamilyId`, phát hiện dùng lại token cũ tự động thu hồi toàn bộ chuỗi; đổi mật khẩu thu hồi mọi Refresh Token đang hoạt động.
    - Mọi endpoint Ban tổ chức bắt buộc kiểm tra `organization_id` từ JWT claim qua `OwnershipGuard` (chống IDOR giữa các đơn vị).
 3. **Quy tắc Nghiệp vụ & Đồng thời:**
-   - Sức chứa kiểm soát ngay từ khi đăng ký (`Pending + Approved < Capacity`) và khóa mức dòng `Activities` (`WITH (UPDLOCK, ROWLOCK)` trên SQL Server) ở bước đăng ký/duyệt chỗ cuối.
+   - Quy tắc nhóm thống nhất ngày 09/12/2026: đơn `pending` không giữ chỗ; chỉ `Approved < Capacity` mới nhận thêm đơn đăng ký/đăng ký lại. Duyệt đơn chỉ khi số `approved` còn dưới sức chứa; khóa mức dòng `Activities` (`WITH (UPDLOCK, ROWLOCK)` trên SQL Server) bảo vệ bước duyệt chỗ cuối.
    - Hủy đăng ký (`pending`/`approved`) chỉ hợp lệ trước `registrationDeadline`; tự hủy được đăng ký lại, bị từ chối (bắt buộc nhập lý do) không được đăng ký lại.
    - Mở phiên QR mới tự động đóng phiên cũ; SV đã duyệt quét đúng hoạt động khi phiên còn hạn (quét lặp trả `200 OK` idempotent); điểm danh thủ công chỉ trước khi chốt hoạt động và bắt buộc lưu `AttendanceAuditLogs`.
-   - Chốt hoạt động (`finalize`) chỉ thực hiện khi đã bắt đầu (`now >= startsAt`), mọi phiên QR đã đóng, không còn đơn `pending` và chưa từng chốt.
+   - Quy tắc nhóm thống nhất ngày 09/12/2026: chỉ chốt hoạt động sau khi đã kết thúc (`utcNow >= EndsAt`), mọi phiên QR đã đóng, không còn đơn `pending` và chưa từng chốt; vẫn kiểm tra quyền và trạng thái hợp lệ.
 
 ---
 
@@ -38,12 +38,14 @@
 
 | STT | Mô tả rủi ro (Nguyên nhân → Sự kiện → Hậu quả) | P / I | Biện pháp đã triển khai trong code & Hướng vận hành |
 | :---: | :--- | :---: | :--- |
-| **R1** | **Tranh chấp đồng thời khi đăng ký hoặc duyệt chỗ cuối (`Race Condition`):** Hai yêu cầu đồng thời đọc cùng giá trị `Capacity` còn trống rồi cùng ghi nhận, dẫn đến vượt quá sức chứa hoạt động hoặc duyệt trùng trạng thái. | Trung bình / Cao | Đã cài đặt `ActivityTransactionRunner` với giao dịch SQL Server kèm khóa mức dòng `WITH (UPDLOCK, ROWLOCK)` trên bản ghi `Activities` và unique index `(ActivityId, StudentId)` trên `ActivityRegistrations`. Đã kiểm chứng qua 3 ca test đồng thời (`ConcurrentRegistrationsForLastSlot`, `ConcurrentApprovalsForLastSlot`, `SameStudentDoubleClick`). |
+| **R1** | **Tranh chấp đồng thời khi đăng ký hoặc duyệt chỗ cuối (`Race Condition`):** Hai yêu cầu duyệt đồng thời đọc cùng số chỗ trống rồi cùng phê duyệt, dẫn đến số đơn `approved` vượt sức chứa hoạt động. | Trung bình / Cao | Đã cài đặt `ActivityTransactionRunner` với giao dịch SQL Server kèm khóa mức dòng `WITH (UPDLOCK, ROWLOCK)` trên bản ghi `Activities` và unique index `(ActivityId, StudentId)` trên `ActivityRegistrations`. Đã kiểm chứng đồng thời: hai đơn `pending` có thể cùng được tiếp nhận khi chỉ còn một chỗ, nhưng duyệt đồng thời chỉ một đơn thành công (`ConcurrentRegistrationsForLastSlot`, `ConcurrentApprovalsForLastSlot`, `SameStudentDoubleClick`). |
 | **R2** | **Rủi ro gian lận / xung đột khi điểm danh QR và chốt giờ (`QR Spoofing / Expiry / Finalize Race`):** Sinh viên gửi mã QR của hoạt động khác, quét mã đã hết hạn, quét lặp nhiều lần gây sai giờ hoặc quét đúng lúc BTC đang đóng phiên/chốt hoạt động. | Trung bình / Cao | Lưu `TokenHash` SHA-256 thay vì raw token trong DB; đối chiếu chặt `session.ActivityId == request.ActivityId`, trạng thái phiên mở & `ExpiresAt`, và trạng thái `Approved` của SV; xử lý quét lặp idempotent (`200 OK`, giữ `CheckedInAt` đầu tiên); khóa chung theo `ActivityId` cho cả `CheckInByQr`, `CloseSession` và `Finalize`. |
 
 ---
 
 ## 4. Theo dõi công việc & Nhật ký thực hiện (Dữ liệu thật)
+
+> Các số liệu kiểm thử lịch sử của nhánh `member/hau-backend` bên dưới không phải kết quả kiểm chứng quy tắc mới ngày 09/12/2026. Bản hiện tại: 61/61 ca backend không dùng SQL Server, 66/66 ca frontend và 3/3 ca SQL Server chạy riêng trên `DESKTOP-8KFE6PU\SQLEXPRESS` đạt; log xác nhận tạo/xóa ba DB thử GUID riêng. Ngày 09/12/2026 Hiếu chạy audit trong PowerShell ngoài Antigravity với `--vulnerable --include-transitive --no-restore`: cả 5 dự án không có package với lỗ hổng đã biết theo các nguồn hiện tại. Riêng phiên công cụ trợ lý vẫn báo `PartialChain`/`NU1900`, chưa sửa được đường kết nối của phiên đó.
 
 > [!NOTE]
 > Bảng dưới đây ghi nhận các gói việc đã hoàn thành thực tế trên nhánh `member/hau-backend` (kèm mốc kiểm chứng). **Số giờ công sức thực tế** ngoài phiên làm việc được để trống `[Hậu điền giờ thực tế]` để bảo đảm số liệu báo cáo QLDA hoàn toàn trung thực theo quy ước nhóm.

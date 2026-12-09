@@ -141,7 +141,7 @@ public sealed class RegistrationWorkflowIntegrationTests
     }
 
     [Fact]
-    public async Task ConcurrentRegistrationsForLastSlot_OnlyOneSucceeds()
+    public async Task ConcurrentRegistrationsForLastSlot_BothRemainPending()
     {
         await using var factory = new VolunteerWebApplicationFactory();
         var activityId = await CreateActivityAsync(factory, capacity: 1, startsOffsetHours: 5);
@@ -159,8 +159,46 @@ public sealed class RegistrationWorkflowIntegrationTests
         };
 
         var responses = await Task.WhenAll(tasks);
-        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
-        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+        foreach (var response in responses)
+        {
+            var registration = await response.Content.ReadFromJsonAsync<RegistrationResponse>();
+            Assert.Equal("pending", registration!.Status);
+        }
+    }
+
+    [Fact]
+    public async Task ApprovedCapacity_BlocksInitialRegistrationAndCancelledReapply()
+    {
+        await using var factory = new VolunteerWebApplicationFactory();
+        var activityId = await CreateActivityAsync(factory, capacity: 1, startsOffsetHours: 5);
+        using var student1 = factory.CreateClient();
+        using var student2 = factory.CreateClient();
+        using var org = factory.CreateClient();
+        await RegisterAndLoginStudentAsync(student1, "SVFULL01", "full1@example.edu.vn");
+        await RegisterAndLoginStudentAsync(student2, "SVFULL02", "full2@example.edu.vn");
+        await AuthenticateAsync(org, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
+
+        var cancelledApplication = await student1.PostAsync($"/api/v1/activities/{activityId}/registrations", null);
+        Assert.Equal(HttpStatusCode.Created, cancelledApplication.StatusCode);
+        var cancelledRegistration = await cancelledApplication.Content.ReadFromJsonAsync<RegistrationResponse>();
+        var cancel = await student1.PatchAsJsonAsync($"/api/v1/registrations/{cancelledRegistration!.Id}/status",
+            new UpdateRegistrationStatusRequest("cancelled", null));
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+
+        var approvedApplication = await student2.PostAsync($"/api/v1/activities/{activityId}/registrations", null);
+        Assert.Equal(HttpStatusCode.Created, approvedApplication.StatusCode);
+        var approvedRegistration = await approvedApplication.Content.ReadFromJsonAsync<RegistrationResponse>();
+        var approve = await org.PatchAsJsonAsync($"/api/v1/registrations/{approvedRegistration!.Id}/status",
+            new UpdateRegistrationStatusRequest("approved", null));
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await student1.PostAsync($"/api/v1/activities/{activityId}/registrations", null)).StatusCode);
+        using var student3 = factory.CreateClient();
+        await RegisterAndLoginStudentAsync(student3, "SVFULL03", "full3@example.edu.vn");
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await student3.PostAsync($"/api/v1/activities/{activityId}/registrations", null)).StatusCode);
     }
 
     [Fact]
@@ -169,25 +207,17 @@ public sealed class RegistrationWorkflowIntegrationTests
         await using var factory = new VolunteerWebApplicationFactory();
         var activityId = await CreateActivityAsync(factory, capacity: 1, startsOffsetHours: 5);
 
-        // Tạo 2 đơn pending trực tiếp trong DB (mô phỏng kịch bản 2 yêu cầu duyệt tranh chỗ cuối).
-        Guid reg1Id;
-        Guid reg2Id;
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var now = factory.Clock.UtcNow;
-
-            var s1 = User.CreateStudent("SV Một", "race1@example.edu.vn", "SVRACE01", "hash", now);
-            var s2 = User.CreateStudent("SV Hai", "race2@example.edu.vn", "SVRACE02", "hash", now);
-            var r1 = ActivityRegistration.CreatePending(activityId, s1.Id, now);
-            var r2 = ActivityRegistration.CreatePending(activityId, s2.Id, now);
-            reg1Id = r1.Id;
-            reg2Id = r2.Id;
-
-            await db.Users.AddRangeAsync([s1, s2]);
-            await db.ActivityRegistrations.AddRangeAsync([r1, r2]);
-            await db.SaveChangesAsync();
-        }
+        // Hai sinh viên nộp đơn qua API; pending không giữ chỗ, nhưng chỉ một đơn được duyệt.
+        using var student1 = factory.CreateClient();
+        using var student2 = factory.CreateClient();
+        await RegisterAndLoginStudentAsync(student1, "SVRACE01", "race1@example.edu.vn");
+        await RegisterAndLoginStudentAsync(student2, "SVRACE02", "race2@example.edu.vn");
+        var submitted1 = await student1.PostAsync($"/api/v1/activities/{activityId}/registrations", null);
+        var submitted2 = await student2.PostAsync($"/api/v1/activities/{activityId}/registrations", null);
+        Assert.Equal(HttpStatusCode.Created, submitted1.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, submitted2.StatusCode);
+        var reg1Id = (await submitted1.Content.ReadFromJsonAsync<RegistrationResponse>())!.Id;
+        var reg2Id = (await submitted2.Content.ReadFromJsonAsync<RegistrationResponse>())!.Id;
 
         using var orgClient1 = factory.CreateClient();
         using var orgClient2 = factory.CreateClient();

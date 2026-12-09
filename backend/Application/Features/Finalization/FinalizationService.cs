@@ -99,12 +99,12 @@ public sealed class FinalizationService(
             }
 
             var utcNow = dateTimeProvider.UtcNow;
-            if (utcNow < activity.StartsAt)
+            if (utcNow < activity.EndsAt)
             {
                 return Result<FinalizeActivityResponse>.Failure(
                     ErrorKind.Conflict,
-                    "Hoạt động chưa bắt đầu.",
-                    "Chỉ được chốt kết quả khi hoạt động đã bắt đầu diễn ra.");
+                    "Hoạt động chưa kết thúc.",
+                    "Chỉ được chốt kết quả khi hoạt động đã kết thúc.");
             }
 
             var unclosedSessions = await sessionRepository.GetUnclosedByActivityIdAsync(activityId, ct);

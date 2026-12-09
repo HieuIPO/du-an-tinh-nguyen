@@ -109,6 +109,7 @@ public sealed class NotificationsApiIntegrationTests
             new ManualAttendanceRequest("present", "Điểm danh bổ sung trực tiếp tại cổng."));
         Assert.Equal(HttpStatusCode.OK, manualResp.StatusCode);
 
+        factory.Clock.Advance(TimeSpan.FromHours(3) + TimeSpan.FromMinutes(1));
         var finalizeResp = await orgClient.PostAsJsonAsync(
             $"/api/v1/activities/{activityId}/finalize",
             new FinalizeActivityRequest(null));

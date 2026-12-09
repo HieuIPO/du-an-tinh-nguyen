@@ -25,7 +25,7 @@ export type ActivityRegistrationUiState =
   | { kind: "unavailable"; message: string };
 
 const registeredMessages: Record<"pending" | "approved" | "rejected", string> = {
-  pending: "Đơn đăng ký của bạn đang chờ Ban tổ chức xét duyệt.",
+  pending: "Đơn đăng ký đang chờ Ban tổ chức xét duyệt; chờ duyệt không đảm bảo còn chỗ.",
   approved: "Bạn đã được Ban tổ chức duyệt tham gia hoạt động này.",
   rejected: "Đơn đăng ký trước đó đã bị Ban tổ chức từ chối nên không thể đăng ký lại.",
 };

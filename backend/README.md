@@ -67,3 +67,5 @@ Chi tiết báo cáo kỹ thuật và hướng dẫn từng thành viên xem t�
 | Phản hồi | `POST/GET /api/v1/activities/{id}/feedbacks` | `student` (đã tham gia, đã chốt giờ) / `organizer` (đơn vị mình) |
 | Thông báo | `GET /api/v1/me/notifications`, `GET .../unread-count`, `PATCH .../{id}/read`, `POST .../read-all` | Đã đăng nhập |
 | Báo cáo & Xuất | `GET /api/v1/activities/{id}/report`, `GET /api/v1/reports/organization`, `GET /api/v1/activities/{id}/export` | `organizer` (đúng đơn vị) |
+
+**Quy tắc nghiệp vụ thống nhất 09/12/2026:** Đơn `pending` không giữ chỗ và không đảm bảo được duyệt; chỉ đơn `approved` chiếm sức chứa. Khi số đơn `approved` đã đủ `capacity`, không nhận thêm đơn mới/đăng ký lại; BTC cũng không thể duyệt vượt sức chứa. Chỉ được chốt hoạt động khi `utcNow >= EndsAt`, không còn phiên QR đang mở hoặc đơn `pending`, đúng quyền và trạng thái hợp lệ.

@@ -138,13 +138,13 @@ test("validateFinalizeOverrides allows blank defaults, rejects non-present, out-
   assert.equal(duplicateOverride.ok, false);
 });
 
-test("evaluateFinalizationReadiness checks status, start time, open QR sessions, and pending registrations", () => {
-  const pastStart = "2026-12-01T07:00:00+07:00";
-  const futureStart = "2026-12-20T07:00:00+07:00";
+test("evaluateFinalizationReadiness checks status, end time, open QR sessions, and pending registrations", () => {
+  const pastEnd = "2026-12-01T11:00:00+07:00";
+  const futureEnd = "2026-12-20T11:00:00+07:00";
   const nowMs = Date.parse("2026-12-04T12:00:00+07:00");
 
   const ready = evaluateFinalizationReadiness({
-    activity: { status: "open", startsAt: pastStart },
+    activity: { status: "open", endsAt: pastEnd },
     sessions: [{ isOpen: false }],
     registrations: [
       { status: "approved", attendanceStatus: "present" },
@@ -165,7 +165,7 @@ test("evaluateFinalizationReadiness checks status, start time, open QR sessions,
   });
 
   const blockedAll = evaluateFinalizationReadiness({
-    activity: { status: "draft", startsAt: futureStart },
+    activity: { status: "draft", endsAt: futureEnd },
     sessions: [{ isOpen: true }],
     registrations: [{ status: "pending", attendanceStatus: "unmarked" }],
     nowMs,
@@ -173,8 +173,35 @@ test("evaluateFinalizationReadiness checks status, start time, open QR sessions,
   assert.equal(blockedAll.canFinalize, false);
   assert.equal(blockedAll.blockingReasons.length, 4);
 
+  const ongoing = evaluateFinalizationReadiness({
+    activity: { status: "open", endsAt: "2026-12-04T13:00:00+07:00" },
+    sessions: [],
+    registrations: [],
+    nowMs,
+  });
+  assert.equal(ongoing.canFinalize, false);
+  assert.match(ongoing.blockingReasons.join(" "), /chưa kết thúc/i);
+
+  const exactEnd = evaluateFinalizationReadiness({
+    activity: { status: "open", endsAt: "2026-12-04T12:00:00+07:00" },
+    sessions: [],
+    registrations: [],
+    nowMs,
+  });
+  assert.equal(exactEnd.canFinalize, true);
+  assert.deepEqual(exactEnd.checks.find(check => check.id === "ended"), {
+    id: "ended", label: "Thời gian kết thúc", passed: true, detail: "Hoạt động đã kết thúc",
+  });
+
+  for (const [endsAt, clock] of [["not-a-date", nowMs], [pastEnd, Number.NaN]] as const) {
+    const invalid = evaluateFinalizationReadiness({
+      activity: { status: "open", endsAt }, sessions: [], registrations: [], nowMs: clock,
+    });
+    assert.equal(invalid.canFinalize, false);
+  }
+
   const completed = evaluateFinalizationReadiness({
-    activity: { status: "completed", startsAt: pastStart },
+    activity: { status: "completed", endsAt: pastEnd },
     sessions: [],
     registrations: [],
     nowMs,

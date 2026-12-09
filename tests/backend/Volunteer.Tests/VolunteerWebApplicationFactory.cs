@@ -17,10 +17,13 @@ namespace Volunteer.Tests;
 public sealed class ControllableDateTimeProvider : IDateTimeProvider
 {
     private TimeSpan _offset = TimeSpan.Zero;
+    private DateTimeOffset? _frozenAt;
 
-    public DateTimeOffset UtcNow => DateTimeOffset.UtcNow.Add(_offset);
+    public DateTimeOffset UtcNow => _frozenAt ?? DateTimeOffset.UtcNow.Add(_offset);
 
     public void Advance(TimeSpan delta) => _offset += delta;
+
+    public void FreezeAt(DateTimeOffset instant) => _frozenAt = instant;
 }
 
 public sealed class RecordingNotificationService : INotificationService

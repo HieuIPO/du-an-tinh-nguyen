@@ -14,7 +14,6 @@ public interface IRegistrationRepository
     Task<Guid?> GetActivityIdByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<ActivityRegistration?> GetByIdAsync(Guid id, bool includeActivityAndStudent = false, CancellationToken cancellationToken = default);
     Task<ActivityRegistration?> GetByActivityAndStudentAsync(Guid activityId, Guid studentId, CancellationToken cancellationToken = default);
-    Task<int> CountOccupiedSlotsAsync(Guid activityId, CancellationToken cancellationToken = default);
     Task<int> CountApprovedAsync(Guid activityId, CancellationToken cancellationToken = default);
     Task<bool> HasPendingRegistrationsAsync(Guid activityId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ActivityRegistration>> GetByStudentIdAsync(Guid studentId, bool onlyCompleted = false, CancellationToken cancellationToken = default);
