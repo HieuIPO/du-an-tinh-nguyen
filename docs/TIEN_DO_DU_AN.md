@@ -1,6 +1,6 @@
 # Tiến độ tích hợp dự án tình nguyện
 
-**Cập nhật:** 04/12/2026 · **Phạm vi:** nhánh `integration/backend-hieu`, tại commit nền `4a58d2f` (trước khi thêm tài liệu này). Đây là tiến độ **phần tích hợp backend Hậu–Huy và frontend Hiếu**, không phải xác nhận toàn bộ đồ án/việc của từng thành viên đã xong. Chưa push hoặc merge vào `main`.
+**Mốc ghi đầu tiên:** 04/12/2026, nhánh `integration/backend-hieu` tại commit nền `4a58d2f`. **Bổ sung gần nhất:** 09/12/2026 trên nhánh tổng hợp `integration/review-rules-thinh` (xem mục riêng phía dưới). Đây là tiến độ **phần tích hợp backend Hậu–Huy, frontend Hiếu và bàn giao kiểm thử Thịnh**, không phải xác nhận toàn bộ đồ án/việc của từng thành viên đã xong. Các dòng chứng cứ cũ giữ nguyên theo ngày; chưa merge vào `main`.
 
 ## Đã làm và có bằng chứng
 
@@ -56,6 +56,11 @@
 - Hiếu tự chạy `dotnet package list --project .\Volunteer.slnx --vulnerable --include-transitive --no-restore` trong PowerShell ngoài Antigravity: cả 5 dự án không báo package có lỗ hổng đã biết theo các nguồn NuGet hiện tại; đây là kết quả theo ảnh Hiếu cung cấp, không phải lệnh audit thành công trong phiên trợ lý. Phiên công cụ trợ lý vẫn lỗi chứng chỉ `PartialChain`/`NU1900` khi truy vấn audit.
 - **Cần nhóm xác nhận riêng (ngoài hai quy tắc vừa sửa):** câu ở phạm vi ban đầu yêu cầu mọi đăng ký được duyệt có kết quả có mặt/vắng và số giờ hợp lệ trước khi chốt, trong khi hành vi hiện có tự chuyển đơn chưa điểm danh thành `absent`/`0` giờ khi chốt. Chưa thay đổi hành vi này; cần quyết định liệu câu tài liệu là tiền điều kiện bắt buộc hay mô tả trạng thái sau chốt.
 
+## Rà soát bàn giao kiểm thử Thịnh — 09/12/2026
+
+- Đã nhận nguyên vẹn 7 tệp tài liệu/minh chứng từ nhánh `member/thinh-tests` vào nhánh tổng hợp `integration/review-rules-thinh`; xem [bảng rà soát](RA_SOAT_TICH_HOP_2026-12-09.md). Checklist v02/PDF phản ánh phiên 07/12 (59/59 non-SQL, 3 lỗi kết nối SQL), không phải số liệu kiểm thử bản mới. Hai báo cáo CNW/QLDA còn là dàn ý; đề xuất script chưa được triển khai thành code.
+- Các giả định EX-01 (chặn xuất trước chốt) và EX-07 (danh sách XLSX chỉ có đơn đã duyệt) chưa khớp dịch vụ đang chạy, cần Huy/nhóm thống nhất trước khi đổi hợp đồng. Các ca chưa có test/đạt một phần trong checklist cần Thịnh đối chiếu lại. Chưa đưa nhánh tổng hợp vào `main`; bản nháp Hiếu vẫn được giữ riêng ở worktree tích hợp cũ.
+
 ## Cần làm / chưa kiểm chứng
 
 - [x] **Migration EF Core (InitialCreate):** Đã cài `dotnet-ef 11.0.0` local manifest (`dotnet-tools.json`), sinh `20261206021920_InitialCreate.cs`, xác minh `HasPendingModelChanges() == false` và chạy `MigrateAsync()` thành công trên DB test tách biệt tại `MSI\MSSQLSERVER01`. *(Lưu ý: vẫn cần kiểm thêm nâng cấp trên DB có sẵn dữ liệu trước khi đưa lên production thật).*
@@ -67,7 +72,7 @@
 
 ## Thứ tự tiếp theo đề xuất
 
-1. Gỡ vướng NuGet theo kênh hợp lệ, tạo/kiểm migration trên database mới; không áp vào dữ liệu hiện hữu.
+1. Migration `InitialCreate` đã có và test trên DB thử riêng; còn cần kiểm chứng đường nâng cấp/rollback trên DB có sẵn dữ liệu **trước** khi áp vào dữ liệu thật. NuGet Audit đã được Hiếu chạy thành công ngoài Antigravity; riêng lỗi chứng chỉ `PartialChain` trong phiên công cụ trợ lý vẫn cần xử lý theo kênh hợp lệ, không tắt TLS.
 2. Chạy Docker và kiểm tra container/runtime khi daemon khả dụng.
 3. Bổ sung kịch bản E2E thiếu bằng thiết bị và dữ liệu thử hợp lệ; ghi rõ cái nào vẫn bị chặn bởi thời gian/quyền.
 4. Đối chiếu báo cáo/đồ án toàn nhóm với người phụ trách rồi mới chuẩn bị PR/merge.
