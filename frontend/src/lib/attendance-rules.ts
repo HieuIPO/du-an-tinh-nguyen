@@ -185,7 +185,7 @@ export interface FinalizationReadiness {
 }
 
 export function evaluateFinalizationReadiness(input: {
-  activity: Pick<Activity, "status" | "startsAt">;
+  activity: Pick<Activity, "status" | "endsAt">;
   sessions: ReadonlyArray<Pick<AttendanceSessionSummary, "isOpen">>;
   registrations: ReadonlyArray<Pick<Registration, "status" | "attendanceStatus">>;
   nowMs: number;
@@ -199,8 +199,8 @@ export function evaluateFinalizationReadiness(input: {
 
   const isCompleted = input.activity.status === "completed";
   const isEligibleStatus = input.activity.status === "open" || input.activity.status === "closed";
-  const startsAtMs = Date.parse(input.activity.startsAt);
-  const hasStarted = Number.isFinite(startsAtMs) && input.nowMs >= startsAtMs;
+  const endsAtMs = Date.parse(input.activity.endsAt);
+  const hasEnded = Number.isFinite(endsAtMs) && Number.isFinite(input.nowMs) && input.nowMs >= endsAtMs;
   const noOpenSessions = openSessionsCount === 0;
   const noPendingRegistrations = pendingCount === 0;
 
@@ -211,8 +211,8 @@ export function evaluateFinalizationReadiness(input: {
     blockingReasons.push("Chỉ có thể chốt kết quả cho hoạt động đang mở hoặc đã đóng đăng ký.");
   }
 
-  if (!isCompleted && !hasStarted) {
-    blockingReasons.push("Hoạt động chưa đến thời gian bắt đầu diễn ra.");
+  if (!isCompleted && !hasEnded) {
+    blockingReasons.push("Hoạt động chưa kết thúc hoặc thời gian kết thúc không hợp lệ.");
   }
   if (!isCompleted && !noOpenSessions) {
     blockingReasons.push(`Còn ${openSessionsCount} phiên QR đang mở. Hãy đóng phiên QR trước khi chốt.`);
@@ -233,10 +233,10 @@ export function evaluateFinalizationReadiness(input: {
           : "Không hợp lệ (bản nháp hoặc đã hủy)",
     },
     {
-      id: "started",
-      label: "Thời gian diễn ra",
-      passed: hasStarted,
-      detail: hasStarted ? "Hoạt động đã bắt đầu" : "Chưa tới giờ bắt đầu",
+      id: "ended",
+      label: "Thời gian kết thúc",
+      passed: hasEnded,
+      detail: hasEnded ? "Hoạt động đã kết thúc" : "Chưa tới giờ kết thúc hoặc thời gian không hợp lệ",
     },
     {
       id: "sessions",

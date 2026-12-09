@@ -592,6 +592,7 @@ public sealed class ReviewRegressionTests
             await db.SaveChangesAsync();
         }
 
+        factory.Clock.Advance(TimeSpan.FromHours(2) + TimeSpan.FromMinutes(1));
         var finalizeResp = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
         Assert.Equal(HttpStatusCode.OK, finalizeResp.StatusCode);
 

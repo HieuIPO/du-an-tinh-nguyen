@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Volunteer.Application.Features.Attendance;
 using Volunteer.Application.Features.Auth;
 using Volunteer.Application.Features.Finalization;
@@ -116,10 +117,12 @@ public sealed class AttendanceAndFinalizationIntegrationTests
             .Content.ReadFromJsonAsync<RegistrationResponse>();
 
         await orgClient.PatchAsJsonAsync($"/api/v1/registrations/{reg1!.Id}/status", new UpdateRegistrationStatusRequest("approved", null));
+        factory.Clock.Advance(TimeSpan.FromHours(3) + TimeSpan.FromMinutes(1));
 
-        // 1. Không cho finalize khi còn đơn pending (reg2 chưa duyệt) -> 409
+        // 1. Đã qua giờ kết thúc nhưng còn đơn pending -> 409 đúng lý do đơn chờ duyệt
         var finalizeWithPending = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
         Assert.Equal(HttpStatusCode.Conflict, finalizeWithPending.StatusCode);
+        Assert.Contains("chờ duyệt", await finalizeWithPending.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
 
         await orgClient.PatchAsJsonAsync($"/api/v1/registrations/{reg2!.Id}/status", new UpdateRegistrationStatusRequest("approved", null));
 
@@ -130,6 +133,7 @@ public sealed class AttendanceAndFinalizationIntegrationTests
 
         var finalizeWhileSessionOpen = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
         Assert.Equal(HttpStatusCode.Conflict, finalizeWhileSessionOpen.StatusCode);
+        Assert.Contains("QR đang mở", await finalizeWhileSessionOpen.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
 
         // Đóng phiên QR thủ công
         var closeResp = await orgClient.PostAsync($"/api/v1/attendance-sessions/{opened!.SessionId}/close", null);
@@ -153,7 +157,7 @@ public sealed class AttendanceAndFinalizationIntegrationTests
         Assert.Equal("unmarked", auditLogs[0].PreviousStatus);
         Assert.Equal("present", auditLogs[0].NewStatus);
 
-        // 4. Chốt hoạt động thành công: SV1 Có mặt (3 giờ), SV2 chưa điểm danh -> Vắng (0 giờ)
+        // 4. Hoạt động đã kết thúc: SV1 Có mặt (3 giờ), SV2 chưa điểm danh -> Vắng (0 giờ)
         factory.Notifications.SentNotifications.Clear();
         var finalizeResp = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
         Assert.Equal(HttpStatusCode.OK, finalizeResp.StatusCode);
@@ -185,6 +189,31 @@ public sealed class AttendanceAndFinalizationIntegrationTests
         Assert.Equal(0m, history2!.TotalConfirmedHours);
         Assert.Single(history2.Items);
         Assert.Equal("absent", history2.Items[0].AttendanceStatus);
+    }
+
+    [Fact]
+    public async Task Finalize_OngoingActivity_BlocksBeforeEndAndAllowsAtExactEnd()
+    {
+        await using var factory = new VolunteerWebApplicationFactory();
+        using var orgClient = factory.CreateClient();
+        await AuthenticateAsync(orgClient, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
+        var activityId = DevDataSeeder.SampleOngoingActivityId;
+        DateTimeOffset endsAt;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var activity = await db.Activities.FindAsync(activityId);
+            endsAt = activity!.EndsAt;
+        }
+
+        factory.Clock.FreezeAt(endsAt.AddTicks(-1));
+        var beforeEnd = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
+        Assert.Equal(HttpStatusCode.Conflict, beforeEnd.StatusCode);
+        Assert.Contains("chưa kết thúc", await beforeEnd.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+
+        factory.Clock.FreezeAt(endsAt);
+        var atEnd = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
+        Assert.Equal(HttpStatusCode.OK, atEnd.StatusCode);
     }
 
     [Fact]

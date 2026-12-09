@@ -33,9 +33,15 @@ public sealed class SqlServerIntegrationTests
         }
         var connectionString = $"Server={sqlServer};Database={dbName};Trusted_Connection=True;TrustServerCertificate=True;";
 
+        var clock = new ControllableDateTimeProvider();
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IDateTimeProvider>();
+                services.AddSingleton<IDateTimeProvider>(clock);
+            });
             builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
             builder.UseSetting("Jwt:Issuer", "Volunteer.WebAPI");
             builder.UseSetting("Jwt:Audience", "Volunteer.Frontend");
@@ -91,6 +97,7 @@ public sealed class SqlServerIntegrationTests
             var closeResp = await orgClient.PostAsync($"/api/v1/attendance-sessions/{qr.SessionId}/close", null);
             Assert.Equal(HttpStatusCode.OK, closeResp.StatusCode);
 
+            clock.Advance(TimeSpan.FromHours(3) + TimeSpan.FromMinutes(1));
             var finalizeResp = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
             Assert.Equal(HttpStatusCode.OK, finalizeResp.StatusCode);
             var finalized = await finalizeResp.Content.ReadFromJsonAsync<FinalizeActivityResponse>();
@@ -130,7 +137,12 @@ public sealed class SqlServerIntegrationTests
         var dbName = $"VolunteerDb_Conc_{Guid.NewGuid():N}";
         var connectionString = $"Server={sqlServer};Database={dbName};Trusted_Connection=True;TrustServerCertificate=True;";
 
-        await using var factory = CreateSqlFactory(connectionString);
+        var clock = new ControllableDateTimeProvider();
+        await using var factory = CreateSqlFactory(connectionString, services =>
+        {
+            services.RemoveAll<IDateTimeProvider>();
+            services.AddSingleton<IDateTimeProvider>(clock);
+        });
 
         try
         {
@@ -325,6 +337,13 @@ public sealed class SqlServerIntegrationTests
                 $"/api/v1/registrations/{reg2Id}/status",
                 new UpdateRegistrationStatusRequest("rejected", "Đóng đơn còn chờ để test chốt/hủy."));
 
+            using (var endScope = factory.Services.CreateScope())
+            {
+                var db = endScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var endsAt = (await db.Activities.AsNoTracking().SingleAsync(a => a.Id == raceActivityId)).EndsAt;
+                clock.Advance(endsAt - clock.UtcNow + TimeSpan.FromMinutes(1));
+            }
+
             var finalizeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var cancelActTask = Task.Run(async () =>
             {
@@ -361,8 +380,11 @@ public sealed class SqlServerIntegrationTests
         var dbName = $"VolunteerDb_Tx_{Guid.NewGuid():N}";
         var connectionString = $"Server={sqlServer};Database={dbName};Trusted_Connection=True;TrustServerCertificate=True;";
 
+        var clock = new ControllableDateTimeProvider();
         await using var factory = CreateSqlFactory(connectionString, services =>
         {
+            services.RemoveAll<IDateTimeProvider>();
+            services.AddSingleton<IDateTimeProvider>(clock);
             services.RemoveAll<INotificationService>();
             services.AddScoped<INotificationService, FailingNotificationService>();
         });
@@ -400,6 +422,7 @@ public sealed class SqlServerIntegrationTests
                 await db.SaveChangesAsync();
             }
 
+            clock.Advance(startPast.AddHours(4) - clock.UtcNow + TimeSpan.FromMinutes(1));
             var finalizeResp = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
             Assert.Equal(HttpStatusCode.InternalServerError, finalizeResp.StatusCode);
 

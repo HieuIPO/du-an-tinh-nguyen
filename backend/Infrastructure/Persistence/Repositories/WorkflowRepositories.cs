@@ -54,11 +54,6 @@ internal sealed class RegistrationRepository(ApplicationDbContext dbContext) : I
         => dbContext.ActivityRegistrations
             .FirstOrDefaultAsync(r => r.ActivityId == activityId && r.StudentId == studentId, cancellationToken);
 
-    public Task<int> CountOccupiedSlotsAsync(Guid activityId, CancellationToken cancellationToken = default)
-        => dbContext.ActivityRegistrations.CountAsync(
-            r => r.ActivityId == activityId && (r.Status == RegistrationStatus.Pending || r.Status == RegistrationStatus.Approved),
-            cancellationToken);
-
     public Task<int> CountApprovedAsync(Guid activityId, CancellationToken cancellationToken = default)
         => dbContext.ActivityRegistrations.CountAsync(
             r => r.ActivityId == activityId && r.Status == RegistrationStatus.Approved,

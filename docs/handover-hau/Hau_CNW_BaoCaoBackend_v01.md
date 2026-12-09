@@ -56,7 +56,7 @@ Quy ước chung:
 
 | Method & Route | Quyền | Request mẫu | Response / Mã trạng thái |
 | :--- | :--- | :--- | :--- |
-| `POST /api/v1/activities/{activityId}/registrations` | `student` | — | `201 Created`: `RegistrationResponse` (`status: "pending"`); `409` trùng/đã bị từ chối/quá hạn/đủ chỗ |
+| `POST /api/v1/activities/{activityId}/registrations` | `student` | — | `201 Created`: `RegistrationResponse` (`status: "pending"`); `409` trùng/đã bị từ chối/quá hạn/số đơn `approved` đã đủ sức chứa |
 | `GET /api/v1/me/registrations` | `student` | — | `200 OK`: Danh sách đơn đăng ký của sinh viên hiện tại |
 | `GET /api/v1/me/history` | `student` | — | `200 OK`: `{ totalConfirmedHours, completedActivitiesCount, items }` |
 | `GET /api/v1/activities/{activityId}/registrations` | `organizer` (đúng đơn vị) | — | `200 OK`: Danh sách đơn của hoạt động; `403` đơn vị khác |
@@ -67,7 +67,7 @@ Quy ước chung:
 | `POST /api/v1/attendance/check-in` | `student` (đã duyệt) | `{ "activityId": "...", "qrToken": "..." }` | `200 OK`: `{ registrationId, activityId, attendanceStatus: "present", checkedInAt, alreadyCheckedIn, message }`; `400` sai hoạt động; `403` chưa duyệt; `409` hết hạn/đã đóng |
 | `PUT /api/v1/registrations/{registrationId}/attendance` | `organizer` (đúng đơn vị) | `{ "status": "present" \| "absent", "reason": "..." }` | `200 OK`: `RegistrationResponse`; `400` thiếu lý do; `409` hoạt động đã chốt |
 | `GET /api/v1/registrations/{registrationId}/attendance-history` | `organizer` (đúng đơn vị) | — | `200 OK`: Lịch sử `AttendanceAuditLog` (`previousStatus`, `newStatus`, `reason`, `changedByUserId`, `changedAt`) |
-| `POST /api/v1/activities/{activityId}/finalize` | `organizer` (đúng đơn vị) | `{ "studentHours": [{ "registrationId": "...", "hours": 4.5 }] }` (tùy chọn) | `200 OK`: `{ activityId, status: "completed", finalizedAt, totalApproved, presentCount, absentCount, totalRecordedHours }`; `409` chưa bắt đầu/còn QR mở/còn pending/chốt lặp |
+| `POST /api/v1/activities/{activityId}/finalize` | `organizer` (đúng đơn vị) | `{ "studentHours": [{ "registrationId": "...", "hours": 4.5 }] }` (tùy chọn) | `200 OK`: `{ activityId, status: "completed", finalizedAt, totalApproved, presentCount, absentCount, totalRecordedHours }`; `409` chưa kết thúc/còn QR mở/còn pending/chốt lặp |
 
 ---
 
@@ -83,27 +83,29 @@ Quy ước chung:
 
 ### 3.2. Sơ đồ trạng thái Đăng ký hoạt động
 
+> Quy tắc nhóm thống nhất ngày **09/12/2026**: đơn `pending` không giữ chỗ và không đảm bảo được duyệt; chỉ đơn `approved` chiếm sức chứa. Hoạt động chỉ được chốt từ thời điểm `EndsAt` trở đi. Các thống kê kiểm thử lịch sử ở mục 4 thuộc bản cũ, không dùng làm bằng chứng kiểm chứng quy tắc mới. Bản hiện tại: 61/61 test backend không dùng SQL Server và 66/66 test frontend đạt; 3/3 test SQL Server chạy riêng trên `DESKTOP-8KFE6PU\SQLEXPRESS` đạt (ba DB thử GUID riêng đã được tạo rồi xóa theo log, không dùng `VolunteerDb`). Ngày 09/12/2026 Hiếu chạy audit trong PowerShell bên ngoài Antigravity (`dotnet package list --project .\Volunteer.slnx --vulnerable --include-transitive --no-restore`): cả 5 dự án không có package với lỗ hổng đã biết theo các nguồn hiện tại (kể cả phụ thuộc gián tiếp). Phiên công cụ của trợ lý vẫn lỗi chứng chỉ `PartialChain`/`NU1900`; đây không phải kết quả audit của Hiếu.
+
 ```mermaid
 stateDiagram-v2
-    [*] --> Pending: SV đăng ký (khi còn hạn & Pending+Approved < Capacity)
+    [*] --> Pending: SV đăng ký (còn hạn & Approved < Capacity)
     Pending --> Cancelled: SV tự hủy (trước registrationDeadline)
     Pending --> Approved: BTC cùng đơn vị duyệt (Approved < Capacity)
     Pending --> Rejected: BTC cùng đơn vị từ chối (bắt buộc nhập lý do)
     Approved --> Cancelled: SV tự hủy (trước registrationDeadline, trả 1 chỗ)
-    Cancelled --> Pending: SV đăng ký lại (khi hoạt động còn mở & còn hạn & còn chỗ)
+    Cancelled --> Pending: SV đăng ký lại (còn mở & còn hạn & Approved < Capacity)
     Rejected --> [*]: Khóa đăng ký lại hoạt động này
 ```
 
 ### 3.3. Kiểm soát đồng thời (Concurrency) & Khóa giao dịch
 - Mọi thao tác làm thay đổi sức chứa, trạng thái đơn, điểm danh và chốt hoạt động (`RegisterAsync`, `UpdateStatusAsync`, `OpenSessionAsync`, `CloseSessionAsync`, `CheckInByQrAsync`, `SetManualAttendanceAsync`, `FinalizeActivityAsync`) đều đi qua `IActivityTransactionRunner.ExecuteWithActivityLockAsync(activityId, ...)`.
-- Trên **SQL Server**, `ActivityRepository.GetByIdForUpdateAsync` mở giao dịch `ReadCommitted` kèm gợi ý khóa **`WITH (UPDLOCK, ROWLOCK)`** trên bản ghi `Activities`, giúp hai yêu cầu đồng thời tranh chỗ cuối xếp hàng tuần tự tại bản ghi hoạt động mà không gây deadlock; yêu cầu thứ hai đọc lại trạng thái đã cam kết và nhận `409 Conflict`.
+- Trên **SQL Server**, `ActivityRepository.GetByIdForUpdateAsync` mở giao dịch `ReadCommitted` kèm gợi ý khóa **`WITH (UPDLOCK, ROWLOCK)`** trên bản ghi `Activities`. Hai đơn `pending` cùng hoạt động có thể được tiếp nhận dù chỉ còn một chỗ; khi **duyệt** tranh chỗ cuối, yêu cầu thứ hai đọc lại số đơn `approved` và nhận `409 Conflict` nếu đã đủ sức chứa.
 - Bảng `ActivityRegistrations` có **unique index `(ActivityId, StudentId)`** đảm bảo một sinh viên không thể có hai bản ghi trùng ở tầng CSDL.
 
 ### 3.4. Quy trình Phiên QR, Điểm danh thủ công & Chốt giờ (`Finalize`)
 1. **Mở phiên QR:** Sinh mã ngẫu nhiên CSPRNG (`Base64Url`), lưu `TokenHash` SHA-256 vào `AttendanceSessions` với hạn mặc định `15` phút (`1–240` phút), tự động đóng các phiên cũ chưa đóng của cùng hoạt động.
 2. **Quét QR (`check-in`):** Chỉ chấp nhận sinh viên có đơn `approved`, đúng `activityId`, phiên đang mở và chưa hết hạn. Nếu đã `present` trước đó trong phiên hợp lệ, API trả **`200 OK` (idempotent)** với `alreadyCheckedIn: true` và giữ nguyên `checkedInAt` ban đầu.
 3. **Điểm danh thủ công:** Chỉ thực hiện trước khi hoạt động chốt (`status != completed`), bắt buộc nhập lý do (`3–500` ký tự) và ghi vết `AttendanceAuditLogs`.
-4. **Chốt toàn hoạt động (`finalize`):** Chặn nếu `utcNow < activity.StartsAt`, còn phiên QR đang mở, còn đơn `pending`, hoặc đã chốt trước đó. Sau khi hợp lệ, sinh viên `present` nhận `expectedHours` (hoặc số giờ điều chỉnh hợp lệ), sinh viên chưa điểm danh chuyển `absent` (`0` giờ), gọi `INotificationService.SendAsync(...)` báo từng sinh viên và khóa hoạt động sang `completed`.
+4. **Chốt toàn hoạt động (`finalize`):** Chặn nếu `utcNow < activity.EndsAt`, còn phiên QR đang mở, còn đơn `pending`, hoặc đã chốt trước đó. Sau khi hợp lệ, sinh viên `present` nhận `expectedHours` (hoặc số giờ điều chỉnh hợp lệ), sinh viên chưa điểm danh chuyển `absent` (`0` giờ), gọi `INotificationService.SendBatchAsync(...)` báo nhóm sinh viên và khóa hoạt động sang `completed`.
 
 ---
 
@@ -126,7 +128,7 @@ dotnet test Volunteer.slnx --verbosity normal
 | :--- | :--- | :---: | :--- |
 | **Unit Tests** | `AuthAndOwnershipUnitTests.cs` | 5 / 5 | `OwnershipGuard` (unauth/student/khác đơn vị/đúng đơn vị) & `JwtTokenService` (30p/2 ngày). |
 | **Auth & Profile (HTTP)** | `AuthAndProfileIntegrationTests.cs` | 8 / 8 | `register` (`201`, trùng `409`, validation `400`), `login` (`401` + `traceId`), `me`, `refresh` rotation & reuse revocation, `logout` (`204`/`403`), `change-password` (thu hồi token cũ), `GET/PATCH /me/profile` (chống leo thang `role`). |
-| **Đăng ký & Đồng thời** | `RegistrationWorkflowIntegrationTests.cs` | 5 / 5 | Đăng ký/hủy/đăng ký lại/từ chối chặn đăng ký lại, hủy đơn `approved` trước/sau hạn, phân quyền 2 đơn vị (`403`), tranh chấp đồng thời chỗ cuối khi đăng ký & khi duyệt (`1` đạt, `1` `409`). |
+| **Đăng ký & Đồng thời** | `RegistrationWorkflowIntegrationTests.cs` | 5 / 5 | Đăng ký/hủy/đăng ký lại/từ chối chặn đăng ký lại, hủy đơn `approved` trước/sau hạn, phân quyền 2 đơn vị (`403`), tranh chấp đồng thời chỗ cuối khi đăng ký & khi duyệt (mô tả kết quả lịch sử trước quyết định 09/12/2026). |
 | **QR & Chốt giờ** | `AttendanceAndFinalizationIntegrationTests.cs` | 3 / 3 | Tự đóng phiên QR cũ, quét lặp idempotent (`200`), sai hoạt động (`400`), chưa duyệt (`403`), hết hạn (`409`), điểm danh thủ công + audit log, chốt giờ & chặn chốt lặp (`409`), kiểm tra `/me/history`. |
 | **Fail-closed & Biên** | `ProductionFailClosedAndEdgeCaseTests.cs` | 4 / 4 | Production thiếu `Jwt:SigningKey` lỗi khi start, Production tắt OpenAPI & không seed Dev, SV bấm đúp đăng ký đồng thời, điều chỉnh giờ riêng & chặn trùng ID. |
 | **SQL Server thật** | `SqlServerIntegrationTests.cs` | 1 / 1 | Chạy trọn luồng Đợt 1 + Đợt 2 qua `MSI\MSSQLSERVER01` (`EnsureCreated`, `WITH (UPDLOCK, ROWLOCK)`, seed, register, login, đăng ký, duyệt, QR, chốt giờ, lịch sử). |

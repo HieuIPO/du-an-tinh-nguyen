@@ -49,6 +49,7 @@ test("existing pending, approved, or rejected registration hides register button
   if (pending.kind === "registered") {
     assert.equal(pending.status, "pending");
     assert.equal(pending.statusLabel, "Chờ duyệt");
+    assert.match(pending.message, /không đảm bảo còn chỗ/i);
     assert.equal(pending.decisionReason, null);
   }
 
