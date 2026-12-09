@@ -1,20 +1,33 @@
 import "server-only";
 import { backendUrl } from "@/lib/foundation";
-import type { ProblemDetails } from "@/types/domain";
+import { BackendError, parseBackendFile, parseBackendJson, parseBackendNoContent } from "@/lib/api-response";
 
-export class BackendError extends Error {
-  constructor(public readonly status: number, message: string) { super(message); }
-}
-export async function fetchBackendJson<T>(path: string, accessToken: string, init?: RequestInit): Promise<T> {
+export { BackendError } from "@/lib/api-response";
+
+async function requestBackend(path: string, accessToken?: string, init?: RequestInit): Promise<Response> {
   const base = process.env.DOTNET_API_URL;
   if (!base) throw new BackendError(503, "Chưa cấu hình DOTNET_API_URL.");
   const headers = new Headers(init?.headers);
-  headers.set("Authorization", `Bearer ${accessToken}`);
-  headers.set("Accept", "application/json");
-  const response = await fetch(backendUrl(base, path), { ...init, headers, cache: "no-store" });
-  if (!response.ok) {
-    const problem = await response.json().catch(() => ({})) as ProblemDetails;
-    throw new BackendError(response.status, problem.title ?? "Không thể xử lý yêu cầu.");
+  headers.delete("Authorization");
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  try {
+    return await fetch(backendUrl(base, path), {
+      ...init, headers, cache: "no-store", credentials: "omit", redirect: "error",
+    });
+  } catch {
+    throw new BackendError(503, "Không thể kết nối backend.");
   }
-  return response.json() as Promise<T>;
+}
+
+export async function fetchBackendJson<T>(path: string, accessToken?: string, init?: RequestInit): Promise<T> {
+  return parseBackendJson<T>(await requestBackend(path, accessToken, init));
+}
+
+export async function fetchBackendNoContent(path: string, accessToken?: string, init?: RequestInit): Promise<void> {
+  return parseBackendNoContent(await requestBackend(path, accessToken, init));
+}
+
+export async function fetchBackendFile(path: string, accessToken?: string, init?: RequestInit) {
+  return parseBackendFile(await requestBackend(path, accessToken, init));
 }

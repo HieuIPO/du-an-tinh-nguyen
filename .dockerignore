@@ -1,0 +1,16 @@
+**/.git
+**/.github
+**/.vs
+**/.vscode
+**/bin
+**/obj
+**/node_modules
+**/.next
+**/out
+**/coverage
+**/test-results
+frontend/
+docs/
+.env
+.env.*
+*.log

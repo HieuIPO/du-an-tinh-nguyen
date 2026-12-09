@@ -6,6 +6,7 @@ export const studentModules: Module[] = [
   { slug: "diem-danh", label: "Điểm danh QR", description: "Quét mã tại hoạt động sau khi đăng ký được duyệt.", fields: ["Hoạt động", "Phiên điểm danh", "Kết quả"] },
   { slug: "lich-su", label: "Lịch sử & số giờ", description: "Xem số giờ đã được Ban tổ chức xác nhận sau hoạt động.", fields: ["Hoạt động", "Ngày tham gia", "Kết quả", "Số giờ"] },
   { slug: "thong-bao", label: "Thông báo", description: "Nhận cập nhật đăng ký, lịch hoạt động và kết quả tham gia.", fields: ["Nội dung", "Thời gian", "Trạng thái đọc"] },
+  { slug: "phan-hoi", label: "Phản hồi", description: "Gửi đánh giá hoạt động sau khi hoàn thành và được xác nhận tham gia.", fields: ["Hoạt động", "Đánh giá", "Góp ý"] },
   { slug: "ho-so", label: "Hồ sơ cá nhân", description: "Thông tin sinh viên và các trường hồ sơ của bạn.", fields: ["Họ tên", "Mã sinh viên", "Lớp", "Khoa", "Số điện thoại"] },
 ];
 export const organizerModules: Module[] = [

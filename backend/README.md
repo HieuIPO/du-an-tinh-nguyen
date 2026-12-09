@@ -1,13 +1,71 @@
-# Bàn giao cây backend cho Hậu
+# Backend & Hạ tầng — Hệ thống Quản lý Hoạt động Tình nguyện Sinh viên
 
-Đã chuẩn bị thư mục, **chưa tạo solution/.csproj hoặc cài NuGet**. Máy tạo khung hiện có .NET10 nhưng chưa có SDK11; Hậu dùng SDK11.0.100 theo global.json. Không sửa global.json về10 chỉ để chạy lệnh.
+Phần backend được hợp nhất trên kiến trúc **Clean Architecture 4 tầng** dạng **Nguyên khối (Monolith)** với `.NET SDK 11.0.100` (`net11.0`), `ASP.NET Core 11.0.0`, và **EF Core 11.0.0 / SQL Server**.
 
-Sau khi cài SDK phù hợp, từ `backend/` có thể tạo solution và project bằng dotnet CLI. Đặt namespace thống nhất như `Volunteer.Domain`, `Volunteer.Application`, `Volunteer.Infrastructure`, `Volunteer.WebAPI`.
+## 1. Cấu trúc tầng
 
-- Domain không tham chiếu EF/WebAPI.
-- Application tham chiếu Domain, định nghĩa use case và interface.
-- Infrastructure tham chiếu Application/Domain, cài EF/provider/auth adapter.
-- WebAPI là composition root, đăng ký DI và xác thực/quyền.
-- Test ở tests/backend; người giữ migration là Huy.
+- `Domain/` (`Volunteer.Domain`): Thực thể (`Organization`, `User`, `RefreshToken`, `Activity`, `ActivityRegistration`, `AttendanceSession`, `AttendanceAuditLog`, `Notification`, `ActivityFeedback`), enum nghiệp vụ (`UserRole`, `ActivityStatus`, `RegistrationStatus`, `AttendanceStatus`, `NotificationType`) và chuẩn hóa tìm kiếm tiếng Việt không dấu (`TextSearchHelper`).
+- `Application/` (`Volunteer.Application`): Use case (`Auth`, `Profile`, `Registrations`, `Attendance`, `Finalization`, `Activities`, `Feedbacks`, `Notifications`, `Reports`), `Result<T>` / `PagedResult<T>`, guard quyền sở hữu (`OwnershipGuard`), validator và các interface trừu tượng (`ICurrentUser`, repositories, `INotificationService`, `IActivityQueryService`, `IFeedbackService`, `INotificationInboxService`, `IReportQueryService`).
+- `Infrastructure/` (`Volunteer.Infrastructure`): `ApplicationDbContext` (duy nhất), Fluent API configurations, repository EF Core 11, khóa dòng giao dịch SQL Server (`WITH (UPDLOCK, ROWLOCK)`), băm mật khẩu (`AspNetPasswordHasher`), JWT Access / Refresh Token SHA-256 (`JwtTokenService`), dịch vụ truy vấn/thông báo/phản hồi/báo cáo, `DevDataSeeder` (`SeedDevData`) và `VolunteerDbSeeder` (`Database:AutoMigrateAndSeed`).
+- `WebAPI/` (`Volunteer.WebAPI`): Host Monolith `/api/v1/*`, chuẩn lỗi `ProblemDetails` kèm `traceId`, CORS, Rate Limiting cho `/auth`, OpenAPI (`/openapi/v1.json` ở Development), và Health Checks (`/health/live`, `/health/ready`, `/health`).
+- `../tests/backend/Volunteer.Tests/`: Unit tests, HTTP integration tests (`VolunteerWebApplicationFactory`) và End-to-End SQL Server tests.
 
-Hợp đồng đề xuất và điểm nối frontend nằm tại [docs/BAN_GIAO_BACKEND.md](../docs/BAN_GIAO_BACKEND.md). Không có CSDL hoặc secret được tạo sẵn.
+## 2. Biến môi trường
+
+Không lưu mật khẩu hoặc khóa ký thật trong `appsettings.json` hay đưa file `.env` lên Git.
+
+| Biến môi trường (ASP.NET Core) | Biến tương ứng trong `.env` (Compose) | Bắt buộc | Mô tả |
+| --- | --- | --- | --- |
+| `ConnectionStrings__DefaultConnection` | Sinh từ `MSSQL_SA_PASSWORD`, `SQLSERVER_DB` | Có | Chuỗi kết nối SQL Server / Azure SQL (`Encrypt=True`) |
+| `Jwt__SigningKey` | `JWT_SIGNING_KEY` | Có (tối thiểu 32 byte) | Khóa bí mật ký và xác minh JWT (fail-closed nếu thiếu/ngắn) |
+| `Jwt__Issuer` | `JWT_ISSUER` | Không (mặc định `Volunteer.WebAPI`) | Định danh bên phát hành token |
+| `Jwt__Audience` | `JWT_AUDIENCE` | Không (mặc định `Volunteer.Frontend`) | Định danh đối tượng nhận token |
+| `SeedDevData` | `SEED_DEV_DATA` | Không (`false`) | Nạp dữ liệu mẫu thu gọn `DevDataSeeder` ở Development/Testing khi `Database__AutoMigrateAndSeed=false` |
+| `Database__AutoMigrateAndSeed` | `AUTO_MIGRATE_AND_SEED` | Không (`false`, mặc định `true` ở Development/Compose) | Ưu tiên hơn `SeedDevData`: tự `Migrate`/`EnsureCreated` và nạp `VolunteerDbSeeder` khi không phải Production (nếu DB chưa có dữ liệu `Organizations`) |
+| `ASPNETCORE_ENVIRONMENT` | `ASPNETCORE_ENVIRONMENT` | Không | `Development` / `Staging` / `Production` |
+
+> **EF Core Migrations & Công cụ cục bộ:** Dự án đã ghim `dotnet-ef 11.0.0` trong [dotnet-tools.json](../dotnet-tools.json) và có sẵn Initial Migration tại `Infrastructure/Persistence/Migrations/20261206021920_InitialCreate.cs`. Chạy `dotnet tool restore` ở gốc repo để sử dụng `dotnet tool run dotnet-ef` mà không sửa cấu hình hệ thống. Khi `ASPNETCORE_ENVIRONMENT=Production`, backend **không** tự chạy `EnsureCreated` hay `AutoMigrateAndSeed`; cần áp migration có kiểm soát trước khi triển khai. Trong Development/Testing, có thể chạy trực tiếp với SQL Server cục bộ (`ConnectionStrings__DefaultConnection`) và `Database__AutoMigrateAndSeed=true`, `SeedDevData=false`.
+
+## 3. Chạy và kiểm thử trên máy
+
+Từ thư mục gốc repo:
+
+```powershell
+# Khôi phục tool cục bộ (dotnet-ef 11.0.0) và chạy API Development
+dotnet tool restore
+./Start-Backend.ps1
+```
+
+Hoặc dùng `dotnet` trực tiếp với `Volunteer.slnx`:
+
+```powershell
+dotnet restore Volunteer.slnx
+dotnet build Volunteer.slnx -c Release
+dotnet test Volunteer.slnx -c Release
+```
+
+*(Mặc định `SqlServerIntegrationTests` kết nối `MSI\MSSQLSERVER01`; nếu máy dùng SQL Server Express hãy đặt `$env:VOLUNTEER_TEST_SQL_SERVER = ".\SQLEXPRESS"`, hoặc lọc bỏ với `--filter "FullyQualifiedName!~SqlServerIntegrationTests"`.)*
+
+Chi tiết báo cáo kỹ thuật và hướng dẫn từng thành viên xem tại [Hau_BaoCao_Migration_Excel3Sheet_QR_v02.md](../docs/handover-hau/Hau_BaoCao_Migration_Excel3Sheet_QR_v02.md).
+
+## 4. Đầu mối API (`/api/v1/*`)
+
+| Nhóm | Method & Route | Quyền |
+| --- | --- | --- |
+| Health | `GET /health/live`, `GET /health/ready`, `GET /health` | Công khai |
+| Auth | `POST /api/v1/auth/register`, `/login`, `/refresh` | Công khai |
+| Auth | `POST /api/v1/auth/logout`, `/change-password`, `GET /api/v1/auth/me` | Đã đăng nhập |
+| Hồ sơ | `GET/PATCH /api/v1/me/profile` | Đã đăng nhập |
+| Hoạt động | `GET /api/v1/activities`, `GET /api/v1/activities/{id}` | Đã đăng nhập |
+| Hoạt động (BTC) | `POST /api/v1/activities`, `PUT /api/v1/activities/{id}`, `PATCH /api/v1/activities/{id}/status` | `organizer` (đúng đơn vị) |
+| Đăng ký | `POST /api/v1/activities/{activityId}/registrations`, `GET /api/v1/me/registrations`, `GET /api/v1/me/history` | `student` |
+| Duyệt/Hủy | `GET /api/v1/activities/{activityId}/registrations`, `PATCH /api/v1/registrations/{registrationId}/status` | `student` (hủy đơn mình) / `organizer` (đơn vị mình) |
+| Điểm danh QR | `POST/GET /api/v1/activities/{activityId}/attendance-sessions`, `POST /api/v1/attendance-sessions/{sessionId}/close` | `organizer` (đúng đơn vị) |
+| Điểm danh QR | `POST /api/v1/attendance/check-in` | `student` (đã duyệt) |
+| Thủ công | `PUT /api/v1/registrations/{registrationId}/attendance`, `GET .../attendance-history` | `organizer` (đúng đơn vị) |
+| Chốt giờ | `POST /api/v1/activities/{activityId}/finalize` | `organizer` (đúng đơn vị) |
+| Phản hồi | `POST/GET /api/v1/activities/{id}/feedbacks` | `student` (đã tham gia, đã chốt giờ) / `organizer` (đơn vị mình) |
+| Thông báo | `GET /api/v1/me/notifications`, `GET .../unread-count`, `PATCH .../{id}/read`, `POST .../read-all` | Đã đăng nhập |
+| Báo cáo & Xuất | `GET /api/v1/activities/{id}/report`, `GET /api/v1/reports/organization`, `GET /api/v1/activities/{id}/export` | `organizer` (đúng đơn vị) |
+
+**Quy tắc nghiệp vụ thống nhất 09/12/2026:** Đơn `pending` không giữ chỗ và không đảm bảo được duyệt; chỉ đơn `approved` chiếm sức chứa. Khi số đơn `approved` đã đủ `capacity`, không nhận thêm đơn mới/đăng ký lại; BTC cũng không thể duyệt vượt sức chứa. Chỉ được chốt hoạt động khi `utcNow >= EndsAt`, không còn phiên QR đang mở hoặc đơn `pending`, đúng quyền và trạng thái hợp lệ.
