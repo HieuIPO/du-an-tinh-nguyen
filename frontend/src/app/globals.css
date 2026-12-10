@@ -7,7 +7,7 @@
 html { color-scheme: light; }
 body { margin: 0; background: var(--canvas); color: var(--ink); font: 15px/1.6 "Segoe UI", Arial, sans-serif; }
 a { color: inherit; text-decoration: none; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid #237cba; outline-offset: 3px; }
@@ -18,7 +18,8 @@ h2 { font-size: 20px; line-height: 1.4; letter-spacing: -.3px; }
 h3 { font-size: 17px; }
 small { display: block; color: var(--muted); font-size: 12px; }
 label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
-input, select { display: block; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #bdcbd2; border-radius: 8px; background: #fff; color: var(--ink); }
+input, select, textarea { display: block; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #bdcbd2; border-radius: 8px; background: #fff; color: var(--ink); }
+textarea { min-height: 120px; resize: vertical; }
 input::placeholder { color: #65757d; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 input:disabled { background: #f5f7f8; }
@@ -80,10 +81,18 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .status-open { background: #e5f3eb; color: #1e6540; }
 .status-closed { background: #fff1db; color: #805511; }
 .status-completed { background: #e9edf1; color: #42545f; }
+.status-draft { background: #edf1f4; color: #445b68; }
+.status-cancelled { background: #f7e9e9; color: #813a3a; }
 .panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 24px; margin-bottom: 24px; min-width: 0; }
 .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .section-heading h2 { margin: 0; font-size: 18px; }
 .table-scroll { overflow-x: auto; }
+.pagination { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; margin: 16px 0 24px; }
+.item-stack { display: grid; gap: 16px; }
+.decision-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.decision-form { display: grid; gap: 8px; max-width: 320px; }
+.registration-row { border-top: 1px solid var(--line); padding: 18px 0; }
+.registration-row h2 { margin: 0; font-size: 16px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; min-width: 620px; }
 th { font-size: 11px; color: #596d78; font-weight: 650; background: #f5f8f9; }
 th, td { padding: 14px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }

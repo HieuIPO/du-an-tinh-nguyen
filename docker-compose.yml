@@ -1,0 +1,76 @@
+services:
+  sqlserver:
+    # Pin SQL Server 2025 CU1/digest đã kiểm chứng; kiểm lại trước mỗi lần nâng cấp image.
+    image: mcr.microsoft.com/mssql/server:2025-CU1-ubuntu-24.04@sha256:698682bab57c02c42bc0aa274b158aeb242d8e9104149a7489628d5535805816
+    container_name: volunteer-sqlserver
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "${MSSQL_PID:-Developer}"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?Bat buoc khai bao MSSQL_SA_PASSWORD trong file .env}"
+    ports:
+      - "${SQLSERVER_HOST_PORT:-1433}:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    healthcheck:
+      # Lưu ý: cần kiểm đường dẫn sqlcmd trong bản image SQL Server 2025 thực tế (/opt/mssql-tools18/bin/sqlcmd)
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" -b -o /dev/null"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  backend-api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: volunteer-backend-api
+    restart: unless-stopped
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=${SQLSERVER_DB:-VolunteerPortalDb};User Id=sa;Password=${MSSQL_SA_PASSWORD:?Bat buoc khai bao MSSQL_SA_PASSWORD trong file .env};Encrypt=True;TrustServerCertificate=True"
+      Jwt__Issuer: "${JWT_ISSUER:-Volunteer.WebAPI}"
+      Jwt__Audience: "${JWT_AUDIENCE:-Volunteer.Frontend}"
+      Jwt__SigningKey: "${JWT_SIGNING_KEY:?Bat buoc khai bao JWT_SIGNING_KEY toi thieu 32 ky tu trong file .env}"
+      # Ưu tiên VolunteerDbSeeder chính thức; tắt SeedDevData để không bị appsettings.Development.json che khuất.
+      Database__AutoMigrateAndSeed: "${AUTO_MIGRATE_AND_SEED:-true}"
+      SeedDevData: "${SEED_DEV_DATA:-false}"
+      Cors__AllowedOrigins__0: "${APP_ORIGIN:-http://localhost:3000}"
+    ports:
+      - "${BACKEND_HOST_PORT:-5080}:8080"
+    healthcheck:
+      test: ["CMD", "dotnet", "Volunteer.WebAPI.dll", "--healthcheck-ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: volunteer-frontend
+    restart: unless-stopped
+    depends_on:
+      backend-api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: "${FRONTEND_NODE_ENV:-production}"
+      PORT: "3000"
+      DATA_MODE: "api"
+      DOTNET_API_URL: "http://backend-api:8080"
+      APP_ORIGIN: "${APP_ORIGIN:-http://localhost:3000}"
+    ports:
+      - "${FRONTEND_HOST_PORT:-3000}:3000"
+
+volumes:
+  sqlserver_data:
+    name: volunteer_sqlserver_2025_data
