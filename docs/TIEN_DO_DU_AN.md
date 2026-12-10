@@ -1,6 +1,6 @@
 # Tiến độ tích hợp dự án tình nguyện
 
-**Mốc ghi đầu tiên:** 04/12/2026, nhánh `integration/backend-hieu` tại commit nền `4a58d2f`. **Bổ sung gần nhất:** 09/12/2026 trên nhánh tổng hợp `integration/review-rules-thinh` (xem mục riêng phía dưới). Đây là tiến độ **phần tích hợp backend Hậu–Huy, frontend Hiếu và bàn giao kiểm thử Thịnh**, không phải xác nhận toàn bộ đồ án/việc của từng thành viên đã xong. Các dòng chứng cứ cũ giữ nguyên theo ngày; chưa merge vào `main`.
+**Mốc ghi đầu tiên:** 04/12/2026, nhánh `integration/backend-hieu` tại commit nền `4a58d2f`. **Bổ sung gần nhất:** 10/12/2026 trên nhánh thử `test/docker-compose-runtime` (bắt nguồn từ nhánh tổng hợp `integration/review-rules-thinh`; xem các mục theo ngày bên dưới). Đây là tiến độ **phần tích hợp backend Hậu–Huy, frontend Hiếu và bàn giao kiểm thử Thịnh**, không phải xác nhận toàn bộ đồ án/việc của từng thành viên đã xong. Các dòng chứng cứ cũ giữ nguyên theo ngày; chưa merge vào `main`.
 
 ## Đã làm và có bằng chứng
 
@@ -61,10 +61,26 @@
 - Đã nhận nguyên vẹn 7 tệp tài liệu/minh chứng từ nhánh `member/thinh-tests` vào nhánh tổng hợp `integration/review-rules-thinh`; xem [bảng rà soát](RA_SOAT_TICH_HOP_2026-12-09.md). Checklist v02/PDF phản ánh phiên 07/12 (59/59 non-SQL, 3 lỗi kết nối SQL), không phải số liệu kiểm thử bản mới. Hai báo cáo CNW/QLDA còn là dàn ý; đề xuất script chưa được triển khai thành code.
 - Các giả định EX-01 (chặn xuất trước chốt) và EX-07 (danh sách XLSX chỉ có đơn đã duyệt) chưa khớp dịch vụ đang chạy, cần Huy/nhóm thống nhất trước khi đổi hợp đồng. Các ca chưa có test/đạt một phần trong checklist cần Thịnh đối chiếu lại. Chưa đưa nhánh tổng hợp vào `main`; bản nháp Hiếu vẫn được giữ riêng ở worktree tích hợp cũ.
 
+## Kiểm thử Docker Compose 09/12/2026 — build đạt, runtime SQL bị chặn
+
+- Compose thử cô lập qua `config --quiet`. Lần build đầu vướng TLS Docker Hub; Hiếu pull `node:26-alpine` thành công ngoài phiên trợ lý, thử lại build frontend/backend **exit 0**. Lần `up` đầu vướng lỗi ghi layer SQL vào Docker Desktop (`input/output error`) khi C: còn 0 byte; daemon sau đó trả HTTP 500. Hiếu giải phóng ổ C:; kiểm tra lại còn **40.624.238.592 byte** và daemon hoạt động.
+- Lần `up --wait` tiếp theo pull SQL Server 2025 image thành công và tạo ba container/volume/network **chỉ trong project thử**, nhưng SQL Server `Exited (255)` với `exec format error`, frontend/backend `Created`, chưa đạt healthcheck. Engine và image đều x86-64; script khởi động có shebang hợp lệ, song `/bin/bash` trong cùng image cũng lỗi `exec format error` và bản sao từ container có kích thước 0 byte. Có dấu hiệu nội dung rootfs cục bộ bất thường, nhưng chưa chứng minh cơ chế hỏng hoặc lỗi mã ứng dụng. Sau khi Hiếu cho phép, đã đối chiếu image chỉ được container SQL thử đã dừng sử dụng, gỡ riêng container đó không `-v`, gỡ tag image không force và pull lại cùng tag MCR (**exit 0**, cùng digest; các layer có thể được dùng lại). Thử `/bin/bash` SQL vẫn `exec format error`; trong khi `/bin/sh` ở image frontend đã build chạy được (Node v26.14.0). Container SQL thử hiện đã gỡ, frontend/backend còn `Created`; **volume SQL thử và các DB/volume khác được giữ nguyên**. Xem [nhật ký kiểm thử](KIEM_THU_DOCKER_COMPOSE_2026-12-09.md). Health/UI/restart lưu trữ **chưa kiểm**, checkbox Docker vẫn mở.
+
+## Kiểm chứng runtime Docker biến thể CU1 — 09/12/2026
+
+- Image SQL Server **`2025-CU1-ubuntu-24.04` pin digest `sha256:698682bab57c02c42bc0aa274b158aeb242d8e9104149a7489628d5535805816`** chạy được trên máy; dùng stack Compose **thử riêng, volume/database mới**, cùng image frontend/backend đã build từ commit `5a24e92`. `config --quiet`, `up -d --wait` đạt; SQL/backend healthy, frontend chạy và mở được UI tại `http://localhost:33010`.
+- Qua UI BTC tạo hoạt động thử `Docker CU1 C4A7 kiểm thử lưu trữ 09-12-2026` (ID `20db194d-9e5f-4788-a26a-835358628a5c`), SV đăng ký thấy **Chờ duyệt / không bảo đảm chỗ**, BTC duyệt thấy **Đã duyệt, 1/2**. `compose restart` rồi `up -d --wait` đạt; BTC/SV tải lại qua UI vẫn thấy hoạt động và đơn **Đã duyệt**. Đã dừng đúng ba container của stack thử, **giữ volume**. Xem [báo cáo đầy đủ](KIEM_THU_DOCKER_COMPOSE_2026-12-09.md).
+- **Tại thời điểm 09/12 chưa đồng nhất với Compose nguồn:** `docker-compose.yml` khi ấy vẫn dùng `2025-latest` bị `exec format error`. Biến thể CU1 thử riêng đạt health–UI–restart, không phải toàn bộ quy tắc/backup/khôi phục DB. Đến 10/12, file nguồn trong nhánh thử đã được ghim CU1 và kiểm chứng bằng bản sao cô lập (mục tiếp theo); Compose nguyên bản với volume cố định vẫn chưa chạy.
+
+## Kiểm chứng Compose nguồn đã ghim CU1 — 10/12/2026
+
+- Trong **worktree thử riêng** `test/docker-compose-runtime` (nền `5a24e92`), Hiếu đồng ý ghim SQL Server 2025 CU1 + digest đã kiểm chứng trong `docker-compose.yml`; đây là sửa **chỉ thuộc nhánh thử, chưa merge vào `main` hoặc triển khai**. Bản sao cô lập sinh từ chính file này thay tên container/volume và port/DB thử, dùng hai image app build từ cùng nguồn. `config --quiet`, `up --wait` đạt; SQL/backend healthy, frontend mở được qua UI. BTC tạo `Docker pinned D5B8 10-12-2026` (ID `99b09906-a03e-47a8-ac47-87d8f0f8852a`); SV đăng ký **Chờ duyệt** với ghi chú không bảo đảm chỗ, BTC duyệt và thấy **1/2**. Sau `compose restart` + `up --wait`, BTC/SV đều thấy hoạt động và đơn **Đã duyệt** còn lưu. Đã dừng riêng ba container thử, giữ volume; xem [nhật ký](KIEM_THU_DOCKER_COMPOSE_2026-12-09.md).
+- Chưa chạy Compose nguồn **nguyên bản** vì tên container và volume cố định có thể đụng dữ liệu hiện có; chưa kiểm backup/restore, nâng cấp DB có sẵn, chốt giờ trước/sau `EndsAt` trên Docker hoặc môi trường triển khai chính thức. Không coi image `2025-latest` hỏng trước đó đã được sửa; cấu hình ghim CU1 là đường chạy đã kiểm trong phạm vi cô lập.
+
 ## Cần làm / chưa kiểm chứng
 
 - [x] **Migration EF Core (InitialCreate):** Đã cài `dotnet-ef 11.0.0` local manifest (`dotnet-tools.json`), sinh `20261206021920_InitialCreate.cs`, xác minh `HasPendingModelChanges() == false` và chạy `MigrateAsync()` thành công trên DB test tách biệt tại `MSI\MSSQLSERVER01`. *(Lưu ý: vẫn cần kiểm thêm nâng cấp trên DB có sẵn dữ liệu trước khi đưa lên production thật).*
-- [ ] **Docker runtime:** Compose mới kiểm tra cú pháp; cần bật Docker daemon rồi build image, chạy container/healthcheck và kiểm tra kết nối frontend–backend–SQL.
+- [x] **Docker runtime — phạm vi bản sao cô lập:** Compose nguồn tại worktree thử đã pin SQL 2025 CU1; bản sao giữ hợp đồng services/health/seed đạt SQL/backend healthy, UI đăng ký/duyệt và dữ liệu còn sau restart. **Chưa hoàn tất triển khai chính thức:** chỉ commit cục bộ trên nhánh thử (chưa merge/deploy), chưa chạy nguyên bản trên volume cố định, chưa kiểm nâng cấp DB cũ/backup; xem mục kiểm chứng 10/12 bên trên.
 - [x] **Camera QR thật qua HTTPS (Android Chrome):** Đã kiểm chứng bật camera thật qua HTTPS (Cloudflare Tunnel + Frontend Production build) trên Android Chrome và ghi nhận điểm danh vào SQL Server. *(Chưa kiểm thử trên thiết bị iOS/Safari không có `BarcodeDetector` — nhóm dùng ô nhập mã QR dự phòng cho trình duyệt không hỗ trợ).*
 - [x] **Thống nhất hợp đồng XLSX (3 sheet):** Đã bổ sung sheet thứ 3 `ThongKeKhoa` vào `ActivityExportService` và `ActivityManagementAndExportTests` (`TongQuan`, `DanhSachSinhVien`, `ThongKeKhoa`), đồng bộ với mô tả 3 sheet trong `docs/KE_HOACH_QUAN_LY_DU_AN.md`.
 - [ ] **Trước khi merge/release:** giải quyết các chặn trên, chạy lại test sau thay đổi, review PR, thống nhất nhóm; **không push/merge/deploy trả phí** nếu chưa được yêu cầu.
@@ -73,7 +89,7 @@
 ## Thứ tự tiếp theo đề xuất
 
 1. Migration `InitialCreate` đã có và test trên DB thử riêng; còn cần kiểm chứng đường nâng cấp/rollback trên DB có sẵn dữ liệu **trước** khi áp vào dữ liệu thật. NuGet Audit đã được Hiếu chạy thành công ngoài Antigravity; riêng lỗi chứng chỉ `PartialChain` trong phiên công cụ trợ lý vẫn cần xử lý theo kênh hợp lệ, không tắt TLS.
-2. Chạy Docker và kiểm tra container/runtime khi daemon khả dụng.
+2. Review và tích hợp thay đổi pin SQL CU1 từ worktree thử; kiểm tra đường nâng cấp trên DB/volume có sẵn và cấu hình triển khai thực tế mà không đụng dữ liệu hiện hữu trước khi được phép.
 3. Bổ sung kịch bản E2E thiếu bằng thiết bị và dữ liệu thử hợp lệ; ghi rõ cái nào vẫn bị chặn bởi thời gian/quyền.
 4. Đối chiếu báo cáo/đồ án toàn nhóm với người phụ trách rồi mới chuẩn bị PR/merge.
 

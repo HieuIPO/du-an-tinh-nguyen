@@ -1,7 +1,7 @@
 services:
   sqlserver:
-    # Lưu ý: cần kiểm tag CU cụ thể của SQL Server 2025 trên MCR nếu muốn ghim cố định thay cho 2025-latest
-    image: mcr.microsoft.com/mssql/server:2025-latest
+    # Pin SQL Server 2025 CU1/digest đã kiểm chứng; kiểm lại trước mỗi lần nâng cấp image.
+    image: mcr.microsoft.com/mssql/server:2025-CU1-ubuntu-24.04@sha256:698682bab57c02c42bc0aa274b158aeb242d8e9104149a7489628d5535805816
     container_name: volunteer-sqlserver
     restart: unless-stopped
     environment:
