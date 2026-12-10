@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -443,6 +444,95 @@ public sealed class SqlServerIntegrationTests
             await db.Database.EnsureDeletedAsync();
         }
     }
+
+    [Fact]
+    public async Task SqlServer_CertificateMigrationAndFirstIssuanceRace_PersistsOneImmutablePdf()
+    {
+        var sqlServer = Environment.GetEnvironmentVariable("VOLUNTEER_TEST_SQL_SERVER");
+        Assert.False(string.IsNullOrWhiteSpace(sqlServer));
+        var dbName = $"VolunteerDb_Cert_{Guid.NewGuid():N}";
+        var connectionString = $"Server={sqlServer};Database={dbName};Trusted_Connection=True;TrustServerCertificate=True;";
+        await using var factory = CreateSqlFactory(connectionString);
+        try
+        {
+            using var student1 = factory.CreateClient();
+            using var student2 = factory.CreateClient();
+            using var otherStudent = factory.CreateClient();
+            using var organizer = factory.CreateClient();
+            using var otherOrganizer = factory.CreateClient();
+            foreach (var client in new[] { student1, student2 })
+            {
+                var token = await LoginAsync(client, "sv.binh@student.uni.edu.vn", "Sv@123456");
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+            }
+            var otherToken = await LoginAsync(otherStudent, "sv.an@student.uni.edu.vn", "Sv@123456");
+            otherStudent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", otherToken.AccessToken);
+            var organizerToken = await LoginAsync(organizer, "btc.clb@uni.edu.vn", "Btc@123456");
+            organizer.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", organizerToken.AccessToken);
+            var wrongOrgToken = await LoginAsync(otherOrganizer, "btc.dtn@uni.edu.vn", "Btc@123456");
+            otherOrganizer.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", wrongOrgToken.AccessToken);
+
+            Guid registrationId;
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                Assert.False(db.Database.HasPendingModelChanges());
+                Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+                Assert.Contains(await db.Database.GetAppliedMigrationsAsync(),
+                    migration => migration.EndsWith("_AddParticipationCertificates", StringComparison.Ordinal));
+                Assert.Equal(1, await db.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.check_constraints WHERE [name] = 'CK_ParticipationCertificates_PdfSize' AND [parent_object_id] = OBJECT_ID(N'[dbo].[ParticipationCertificates]')").SingleAsync());
+                Assert.Equal(1, await db.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS [Value] FROM sys.indexes WHERE [name] = 'IX_ParticipationCertificates_RegistrationId_Version' AND [object_id] = OBJECT_ID(N'[dbo].[ParticipationCertificates]') AND [is_unique] = 1").SingleAsync());
+                registrationId = await db.ActivityRegistrations.AsNoTracking()
+                    .Where(r => r.ActivityId == VolunteerDbSeeder.ActivityLibrarySupportId && r.StudentId == VolunteerDbSeeder.StudentBinhId)
+                    .Select(r => r.Id).SingleAsync();
+            }
+
+            var path = $"/api/v1/registrations/{registrationId}/certificate";
+            Assert.Equal(HttpStatusCode.Forbidden, (await otherStudent.PostAsync(path, null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await otherOrganizer.PostAsync(path, null)).StatusCode);
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var requests = Enumerable.Range(0, 8).Select(index => Task.Run(async () =>
+            {
+                await gate.Task;
+                return await (index % 2 == 0 ? student1 : student2).PostAsync(path, null);
+            })).ToArray();
+            gate.SetResult();
+            var responses = await Task.WhenAll(requests);
+            foreach (var response in responses) Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var metadata = await Task.WhenAll(responses.Select(async response =>
+                await response.Content.ReadFromJsonAsync<SqlCertificateResponse>()));
+            var issued = Assert.Single(metadata.DistinctBy(item => item!.Id));
+            Assert.NotNull(issued);
+            Assert.Equal(1, issued.Version);
+            Assert.All(metadata, item => Assert.Equal(issued.Sha256, item!.Sha256));
+            var filePath = $"/api/v1/certificates/{issued.Id}/file";
+            Assert.Equal(HttpStatusCode.Forbidden, (await otherStudent.GetAsync(filePath)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await otherOrganizer.GetAsync(filePath)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await organizer.GetAsync(filePath)).StatusCode);
+            var original = await (await student1.GetAsync(filePath)).Content.ReadAsByteArrayAsync();
+            Assert.True(original.AsSpan().StartsWith("%PDF"u8));
+            Assert.Equal(issued.Sha256, Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant());
+            Assert.Equal(original, await (await student2.GetAsync(filePath)).Content.ReadAsByteArrayAsync());
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var stored = await db.ParticipationCertificates.AsNoTracking().SingleAsync(c => c.RegistrationId == registrationId);
+                Assert.Equal(original, stored.PdfBytes);
+                Assert.Equal(1, await db.ParticipationCertificates.CountAsync(c => c.RegistrationId == registrationId));
+            }
+        }
+        finally
+        {
+            await using var cleanup = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseSqlServer(connectionString).Options);
+            await cleanup.Database.EnsureDeletedAsync();
+            Assert.False(await cleanup.Database.CanConnectAsync());
+        }
+    }
+
+    private sealed record SqlCertificateResponse(string Id, int Version, string Sha256);
 
     private sealed class FailingNotificationService : INotificationService
     {

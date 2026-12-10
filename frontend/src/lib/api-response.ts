@@ -35,6 +35,43 @@ export async function parseBackendNoContent(response: Response): Promise<void> {
   await ensureSuccess(response);
 }
 
+export async function parseBackendPdf(response: Response, maximumBytes = 5 * 1024 * 1024): Promise<ArrayBuffer> {
+  await ensureSuccess(response);
+  if (response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/pdf")
+    throw new BackendError(502, "Backend không trả PDF hợp lệ.");
+  const declaredLength = response.headers.get("content-length");
+  if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maximumBytes))
+    throw new BackendError(502, "PDF từ backend vượt giới hạn kích thước.");
+  if (!response.body) throw new BackendError(502, "PDF từ backend bị rỗng.");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximumBytes) {
+        await reader.cancel();
+        throw new BackendError(502, "PDF từ backend vượt giới hạn kích thước.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total < 4) throw new BackendError(502, "PDF từ backend bị rỗng.");
+  const bytes = new Uint8Array(new ArrayBuffer(total));
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  if (bytes[0] !== 37 || bytes[1] !== 80 || bytes[2] !== 68 || bytes[3] !== 70)
+    throw new BackendError(502, "PDF từ backend không hợp lệ.");
+  return bytes.buffer;
+}
+
 export interface BackendFile { bytes: ArrayBuffer; filename: string; contentType: string }
 export async function parseBackendFile(response: Response): Promise<BackendFile> {
   await ensureSuccess(response);

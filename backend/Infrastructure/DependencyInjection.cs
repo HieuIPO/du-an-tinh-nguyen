@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Volunteer.Application.Abstractions;
 using Volunteer.Application.Activities;
 using Volunteer.Application.Feedbacks;
+using Volunteer.Application.Features.Certificates;
 using Volunteer.Application.Notifications;
 using Volunteer.Application.Reports;
 using Volunteer.Infrastructure.Persistence;
@@ -52,6 +53,8 @@ public static class DependencyInjection
         services.AddScoped<IAttendanceAuditRepository, AttendanceAuditRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IActivityTransactionRunner, ActivityTransactionRunner>();
+        services.AddScoped<ICertificateRepository, CertificateRepository>();
+        services.AddSingleton<ICertificatePdfRenderer, CertificatePdfRenderer>();
 
         services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
         services.AddSingleton<IPasswordHasher, AspNetPasswordHasher>();

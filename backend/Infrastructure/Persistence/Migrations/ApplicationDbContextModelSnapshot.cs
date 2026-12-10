@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206021920_InitialCreate";
+    public override string LastMigrationId => "20261210143906_AddParticipationCertificates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -403,6 +403,80 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Organizations");
             });
 
+        modelBuilder.Entity("Volunteer.Domain.Entities.ParticipationCertificate", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("ActivityTitle")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("FinalizedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("IssuedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("OrganizationName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<byte[]>("PdfBytes")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<decimal>("RecordedHours")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
+                b.Property<Guid>("RegistrationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Sha256")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(64)");
+
+                b.Property<DateTimeOffset>("StartsAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("StudentCode")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<string>("StudentName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Version")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RegistrationId", "Version")
+                    .IsUnique();
+
+                b.ToTable("ParticipationCertificates", t =>
+                    {
+                        t.HasCheckConstraint("CK_ParticipationCertificates_PdfSize", "DATALENGTH([PdfBytes]) BETWEEN 1 AND 5242880");
+                    });
+            });
+
         modelBuilder.Entity("Volunteer.Domain.Entities.RefreshToken", b =>
             {
                 b.Property<Guid>("Id")
@@ -626,6 +700,17 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Activity");
 
                 b.Navigation("RecipientUser");
+            });
+
+        modelBuilder.Entity("Volunteer.Domain.Entities.ParticipationCertificate", b =>
+            {
+                b.HasOne("Volunteer.Domain.Entities.ActivityRegistration", "Registration")
+                    .WithMany()
+                    .HasForeignKey("RegistrationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Registration");
             });
 
         modelBuilder.Entity("Volunteer.Domain.Entities.RefreshToken", b =>

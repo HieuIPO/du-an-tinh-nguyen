@@ -1,6 +1,6 @@
 # Backend & Hạ tầng — Hệ thống Quản lý Hoạt động Tình nguyện Sinh viên
 
-Phần backend được hợp nhất trên kiến trúc **Clean Architecture 4 tầng** dạng **Nguyên khối (Monolith)** với `.NET SDK 11.0.100` (`net11.0`), `ASP.NET Core 11.0.0`, và **EF Core 11.0.0 / SQL Server**.
+Phần backend được hợp nhất trên kiến trúc **Clean Architecture 4 tầng** dạng **Nguyên khối (Monolith)** với SDK `.NET 11.0.100` (`net11.0`) và **EF Core 11.0.0 / SQL Server**. Các dependency ban đầu dùng ASP.NET Core 11.0.0; runtime thực tế khi chạy cần **.NET/ASP.NET Core 11.0.1+** sau bản vá bảo mật, chưa xác minh trên ứng viên sau sửa.
 
 ## 1. Cấu trúc tầng
 
@@ -21,19 +21,20 @@ Không lưu mật khẩu hoặc khóa ký thật trong `appsettings.json` hay đ
 | `Jwt__Issuer` | `JWT_ISSUER` | Không (mặc định `Volunteer.WebAPI`) | Định danh bên phát hành token |
 | `Jwt__Audience` | `JWT_AUDIENCE` | Không (mặc định `Volunteer.Frontend`) | Định danh đối tượng nhận token |
 | `SeedDevData` | `SEED_DEV_DATA` | Không (`false`) | Nạp dữ liệu mẫu thu gọn `DevDataSeeder` ở Development/Testing khi `Database__AutoMigrateAndSeed=false` |
-| `Database__AutoMigrateAndSeed` | `AUTO_MIGRATE_AND_SEED` | Không (`false`, mặc định `true` ở Development/Compose) | Ưu tiên hơn `SeedDevData`: tự `Migrate`/`EnsureCreated` và nạp `VolunteerDbSeeder` khi không phải Production (nếu DB chưa có dữ liệu `Organizations`) |
+| `Database__AutoMigrateAndSeed` | `AUTO_MIGRATE_AND_SEED` | Không (`false` ở Development/Compose; chỉ bật rõ trên DB mới) | Ưu tiên hơn `SeedDevData`: tự `Migrate`/`EnsureCreated` và nạp `VolunteerDbSeeder` khi không phải Production (nếu DB chưa có dữ liệu `Organizations`) |
 | `ASPNETCORE_ENVIRONMENT` | `ASPNETCORE_ENVIRONMENT` | Không | `Development` / `Staging` / `Production` |
 
-> **EF Core Migrations & Công cụ cục bộ:** Dự án đã ghim `dotnet-ef 11.0.0` trong [dotnet-tools.json](../dotnet-tools.json) và có sẵn Initial Migration tại `Infrastructure/Persistence/Migrations/20261206021920_InitialCreate.cs`. Chạy `dotnet tool restore` ở gốc repo để sử dụng `dotnet tool run dotnet-ef` mà không sửa cấu hình hệ thống. Khi `ASPNETCORE_ENVIRONMENT=Production`, backend **không** tự chạy `EnsureCreated` hay `AutoMigrateAndSeed`; cần áp migration có kiểm soát trước khi triển khai. Trong Development/Testing, có thể chạy trực tiếp với SQL Server cục bộ (`ConnectionStrings__DefaultConnection`) và `Database__AutoMigrateAndSeed=true`, `SeedDevData=false`.
+> **EF Core Migrations & Công cụ cục bộ:** Dự án đã ghim `dotnet-ef 11.0.0` trong [dotnet-tools.json](../dotnet-tools.json) và có sẵn Initial Migration tại `Infrastructure/Persistence/Migrations/20261206021920_InitialCreate.cs`. Chạy `dotnet tool restore` ở gốc repo để sử dụng `dotnet tool run dotnet-ef` mà không sửa cấu hình hệ thống. Khi `ASPNETCORE_ENVIRONMENT=Production`, backend **không** tự chạy `EnsureCreated` hay `AutoMigrateAndSeed`; cần áp migration có kiểm soát trước khi triển khai. Trong Development/Testing, chỉ bật `Database__AutoMigrateAndSeed=true` sau khi đã cấu hình `ConnectionStrings__DefaultConnection` trỏ **DB thử mới, chưa có dữ liệu**. Mặc định hiện không có connection string; start không cấu hình sẽ từ chối thay vì chạm `VolunteerDb`. Xem [hướng dẫn chạy local an toàn](../docs/CHAY_LOCAL_AN_TOAN.md).
 
 ## 3. Chạy và kiểm thử trên máy
 
 Từ thư mục gốc repo:
 
 ```powershell
-# Khôi phục tool cục bộ (dotnet-ef 11.0.0) và chạy API Development
+# Chỉ khôi phục tool cục bộ sau khi xác minh môi trường .NET đã cập nhật.
+# KHÔNG chạy Start-Backend.ps1 mặc định: script ưu tiên portable runtime 11.0.0 hiện chưa vá.
+# Cấu hình DB thử GUID + JWT trong docs/CHAY_LOCAL_AN_TOAN.md trước khi start API.
 dotnet tool restore
-./Start-Backend.ps1
 ```
 
 Hoặc dùng `dotnet` trực tiếp với `Volunteer.slnx`:
@@ -44,7 +45,7 @@ dotnet build Volunteer.slnx -c Release
 dotnet test Volunteer.slnx -c Release
 ```
 
-*(Mặc định `SqlServerIntegrationTests` kết nối `MSI\MSSQLSERVER01`; nếu máy dùng SQL Server Express hãy đặt `$env:VOLUNTEER_TEST_SQL_SERVER = ".\SQLEXPRESS"`, hoặc lọc bỏ với `--filter "FullyQualifiedName!~SqlServerIntegrationTests"`.)*
+*(Test SQL giấy xác nhận **bắt buộc** đặt `$env:VOLUNTEER_TEST_SQL_SERVER = ".\SQLEXPRESS"` hoặc instance SQL thử được cấp quyền; nó tạo DB tên GUID và xóa trong `finally`. Các test SQL cũ vẫn có fallback `MSI\MSSQLSERVER01`; khi chạy toàn bộ `Category=SqlServer`, đặt biến này rõ ràng để tránh trỏ nhầm instance. Không chạy test trên DB/volume hiện hữu.)*
 
 Chi tiết báo cáo kỹ thuật và hướng dẫn từng thành viên xem tại [Hau_BaoCao_Migration_Excel3Sheet_QR_v02.md](../docs/handover-hau/Hau_BaoCao_Migration_Excel3Sheet_QR_v02.md).
 
@@ -67,5 +68,6 @@ Chi tiết báo cáo kỹ thuật và hướng dẫn từng thành viên xem t�
 | Phản hồi | `POST/GET /api/v1/activities/{id}/feedbacks` | `student` (đã tham gia, đã chốt giờ) / `organizer` (đơn vị mình) |
 | Thông báo | `GET /api/v1/me/notifications`, `GET .../unread-count`, `PATCH .../{id}/read`, `POST .../read-all` | Đã đăng nhập |
 | Báo cáo & Xuất | `GET /api/v1/activities/{id}/report`, `GET /api/v1/reports/organization`, `GET /api/v1/activities/{id}/export` | `organizer` (đúng đơn vị) |
+| Giấy xác nhận thử nghiệm | `POST /api/v1/registrations/{registrationId}/certificate`, `GET /api/v1/certificates/{certificateId}/file` | `student` chính chủ / `organizer` cùng đơn vị |
 
 **Quy tắc nghiệp vụ thống nhất 09/12/2026:** Đơn `pending` không giữ chỗ và không đảm bảo được duyệt; chỉ đơn `approved` chiếm sức chứa. Khi số đơn `approved` đã đủ `capacity`, không nhận thêm đơn mới/đăng ký lại; BTC cũng không thể duyệt vượt sức chứa. Chỉ được chốt hoạt động khi `utcNow >= EndsAt`, không còn phiên QR đang mở hoặc đơn `pending`, đúng quyền và trạng thái hợp lệ.

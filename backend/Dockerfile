@@ -19,8 +19,8 @@ RUN dotnet publish backend/WebAPI/Volunteer.WebAPI.csproj \
     /p:UseAppHost=false
 
 # Stage 2: Runtime tối giản, chạy quyền non-root
-# Lưu ý: cần kiểm tag runtime tương ứng trên MCR (mcr.microsoft.com/dotnet/aspnet:11.0.0 hoặc 11.0)
-FROM mcr.microsoft.com/dotnet/aspnet:11.0.0 AS runtime
+# Bản vá runtime 11.0.1 theo advisory; kiểm image thực tế trước khi chạy/deploy.
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.1 AS runtime
 WORKDIR /app
 
 ENV ASPNETCORE_URLS=http://+:8080 \

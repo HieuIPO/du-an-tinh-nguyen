@@ -10,6 +10,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<ActivityRegistration> ActivityRegistrations => Set<ActivityRegistration>();
+    public DbSet<ParticipationCertificate> ParticipationCertificates => Set<ParticipationCertificate>();
     public DbSet<AttendanceSession> AttendanceSessions => Set<AttendanceSession>();
     public DbSet<AttendanceAuditLog> AttendanceAuditLogs => Set<AttendanceAuditLog>();
     public DbSet<Notification> Notifications => Set<Notification>();

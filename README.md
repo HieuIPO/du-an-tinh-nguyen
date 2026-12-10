@@ -2,7 +2,7 @@
 
 Nhánh tích hợp `integration/backend-hieu` ghép backend Hậu/Huy và frontend Hiếu. Backend .NET 11 có một `ApplicationDbContext` cho xác thực, hoạt động, đăng ký, điểm danh, thông báo, phản hồi và báo cáo. Frontend Next.js 16 có các trang hai vai trò dùng API thật trong `DATA_MODE=api`; giao diện mẫu chỉ dành cho phát triển. **Đã build/test và kiểm thử một số luồng end-to-end qua giao diện `/browser` tích hợp với SQLExpress database dùng một lần.** Đã kiểm tra đăng nhập hai vai trò, phân quyền, hồ sơ, hoạt động, đăng ký/duyệt/từ chối, điểm danh QR thủ công, thông báo, phản hồi và tải XLSX. Chưa kiểm tra toàn bộ tình huống; không xem đây là bản sẵn sàng triển khai production.
 
-**Theo dõi việc đã làm/chưa làm:** [Tiến độ tích hợp dự án](docs/TIEN_DO_DU_AN.md). Cập nhật checklist này khi hoàn tất một việc và ghi kèm bằng chứng kiểm thử.
+**Theo dõi việc đã làm/chưa làm:** [Tiến độ tích hợp dự án](docs/TIEN_DO_DU_AN.md). [Chạy local an toàn](docs/CHAY_LOCAL_AN_TOAN.md) ghi điều kiện runtime/gói mới, DB thử và giới hạn kiểm chứng; chưa xem bản sửa cấu hình này là đã nghiệm thu UI/API.
 
 ## Chạy frontend
 
@@ -21,10 +21,10 @@ Từ root có thể dùng `./Start-Frontend.ps1` trên máy đã chuẩn bị No
 
 ## Backend và cơ sở dữ liệu
 
-Yêu cầu .NET SDK 11.0.100 (`global.json`) và SQL Server. Các thông số kết nối, JWT và môi trường do backend cấu hình; dùng **cơ sở dữ liệu mới, rỗng, dành riêng cho development/test** trước khi bật chế độ tự khởi tạo dữ liệu. Không chạy seeder/EnsureCreated/migration trên cơ sở dữ liệu có dữ liệu người dùng. Các biến mẫu cho Docker nằm trong `.env.example`; không commit `.env` với mật khẩu. Khi backend chạy độc lập, chọn URL phù hợp với `DOTNET_API_URL` của frontend và tài khoản demo hợp lệ theo seeder hiện hành.
+Yêu cầu SDK .NET 11 theo `global.json`, **runtime .NET/ASP.NET Core 11.0.1+ đã được kiểm chứng**, và SQL Server. Development hiện **không có kết nối DB mặc định**, không tự migration/seed; phải cấu hình `ConnectionStrings__DefaultConnection` rõ ràng và chỉ bật `Database__AutoMigrateAndSeed=true` trên **DB thử mới, rỗng, riêng biệt**. Portable runtime đang có tại máy là 11.0.0, chưa đủ điều kiện chạy bản vá. Không chạy seeder/migration trên DB có dữ liệu. Cấu hình Compose mới bind cổng local và dùng volume theo project, **không tự chuyển dữ liệu volume cũ**. Xem [hướng dẫn chạy local an toàn](docs/CHAY_LOCAL_AN_TOAN.md) trước khi khởi động. Không commit `.env`/secret.
 
 > [!WARNING]
-> Ghi chú cũ (04/12) về việc chưa có migration và Docker daemon chưa chạy đã được thay thế bởi các lần kiểm chứng sau. Migration `InitialCreate` đã có và đã áp trên **DB thử mới**; chưa kiểm đường nâng cấp/rollback trên DB có dữ liệu sẵn, nên không bật AutoMigrateAndSeed với DB người dùng trước khi sao lưu và thử nâng cấp an toàn. Ngày 10/12, bản sao cô lập từ Compose đã ghim SQL 2025 CU1 đạt SQL/backend health, UI đăng ký–duyệt và dữ liệu còn qua restart; **chưa chạy Compose nguyên bản với tên/volume cố định**, chưa triển khai Azure hay dịch vụ có phí.
+> Nhật ký Docker ngày 10/12 ghi bản sao cô lập từ Compose **trước bản sửa cấu hình an toàn này** đã đạt health/UI đăng ký–duyệt/restart cùng volume; không chứng minh Compose sau sửa hoặc runtime/gói mới đã chạy. Migration `InitialCreate` từng áp trên DB thử mới, chưa kiểm nâng cấp/rollback DB có dữ liệu sẵn. Các cảnh báo `NU1903`/`NU1902` đang được xử lý bằng cập nhật tham chiếu gói **chưa restore/build/test sau sửa**; không triển khai/cloud hoặc ghép `main` trước khi xác minh.
 
 ## Kiểm tra
 
@@ -36,7 +36,7 @@ npm run typecheck
 npm run build
 ```
 
-Backend: `dotnet build Volunteer.slnx -c Release` và `dotnet test Volunteer.slnx -c Release` (SQLExpress integration test cần chuỗi kết nối test riêng và máy có SQL Server; theo cấu hình CI/backend cuối cùng). Cả hai nhóm test phải chạy lại sau khi ghép nhánh. Không suy diễn camera điện thoại/HTTPS hay luồng API thật đã kiểm thử từ unit test. Ở lần ghi ban đầu, Docker Compose và `frontend/Dockerfile` mới được chuẩn bị ở mức nguồn vì daemon Docker chưa hoạt động. **Cập nhật 10/12/2026:** trong worktree thử riêng, Compose đã ghim SQL Server 2025 CU1 và bản sao cô lập đạt health, kiểm thử UI đăng ký/duyệt cùng dữ liệu còn qua restart; chưa chạy Compose nguyên bản trên volume cố định hoặc merge vào `main` (xem [nhật ký Docker Compose](docs/KIEM_THU_DOCKER_COMPOSE_2026-12-09.md)).
+Backend: `dotnet build Volunteer.slnx -c Release` và `dotnet test Volunteer.slnx -c Release` (SQLExpress integration test cần chuỗi kết nối test riêng và máy có SQL Server; theo cấu hình CI/backend cuối cùng). Cả hai nhóm test phải chạy lại sau khi ghép nhánh. Không suy diễn camera điện thoại/HTTPS hay luồng API thật đã kiểm thử từ unit test. Ở lần ghi ban đầu, Docker Compose và `frontend/Dockerfile` mới được chuẩn bị ở mức nguồn vì daemon Docker chưa hoạt động. **Cập nhật 10/12/2026:** trong worktree thử riêng, Compose đã ghim SQL Server 2025 CU1 và bản sao cô lập đạt health, kiểm thử UI đăng ký/duyệt cùng dữ liệu còn qua restart; chưa chạy Compose nguồn hiện đã đổi sang volume theo project hoặc merge vào `main` (xem [nhật ký Docker Compose](docs/KIEM_THU_DOCKER_COMPOSE_2026-12-09.md)).
 
 ### Kết quả kiểm thử UI và phần còn lại
 

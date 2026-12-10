@@ -1,6 +1,6 @@
 import "server-only";
 import { backendUrl } from "@/lib/foundation";
-import { BackendError, parseBackendFile, parseBackendJson, parseBackendNoContent } from "@/lib/api-response";
+import { BackendError, parseBackendFile, parseBackendJson, parseBackendNoContent, parseBackendPdf } from "@/lib/api-response";
 
 export { BackendError } from "@/lib/api-response";
 
@@ -30,4 +30,8 @@ export async function fetchBackendNoContent(path: string, accessToken?: string, 
 
 export async function fetchBackendFile(path: string, accessToken?: string, init?: RequestInit) {
   return parseBackendFile(await requestBackend(path, accessToken, init));
+}
+
+export async function fetchBackendPdf(path: string, accessToken: string): Promise<ArrayBuffer> {
+  return parseBackendPdf(await requestBackend(path, accessToken, { headers: { Accept: "application/pdf" } }));
 }

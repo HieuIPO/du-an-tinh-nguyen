@@ -2,14 +2,13 @@ services:
   sqlserver:
     # Pin SQL Server 2025 CU1/digest đã kiểm chứng; kiểm lại trước mỗi lần nâng cấp image.
     image: mcr.microsoft.com/mssql/server:2025-CU1-ubuntu-24.04@sha256:698682bab57c02c42bc0aa274b158aeb242d8e9104149a7489628d5535805816
-    container_name: volunteer-sqlserver
     restart: unless-stopped
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_PID: "${MSSQL_PID:-Developer}"
       MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?Bat buoc khai bao MSSQL_SA_PASSWORD trong file .env}"
     ports:
-      - "${SQLSERVER_HOST_PORT:-1433}:1433"
+      - "127.0.0.1:${SQLSERVER_HOST_PORT:-1433}:1433"
     volumes:
       - sqlserver_data:/var/opt/mssql
     healthcheck:
@@ -28,7 +27,6 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    container_name: volunteer-backend-api
     restart: unless-stopped
     depends_on:
       sqlserver:
@@ -41,11 +39,11 @@ services:
       Jwt__Audience: "${JWT_AUDIENCE:-Volunteer.Frontend}"
       Jwt__SigningKey: "${JWT_SIGNING_KEY:?Bat buoc khai bao JWT_SIGNING_KEY toi thieu 32 ky tu trong file .env}"
       # Ưu tiên VolunteerDbSeeder chính thức; tắt SeedDevData để không bị appsettings.Development.json che khuất.
-      Database__AutoMigrateAndSeed: "${AUTO_MIGRATE_AND_SEED:-true}"
+      Database__AutoMigrateAndSeed: "${AUTO_MIGRATE_AND_SEED:-false}"
       SeedDevData: "${SEED_DEV_DATA:-false}"
-      Cors__AllowedOrigins__0: "${APP_ORIGIN:-http://localhost:3000}"
+      Cors__AllowedOrigins__0: "${APP_ORIGIN:-http://localhost:${FRONTEND_HOST_PORT:-3000}}"
     ports:
-      - "${BACKEND_HOST_PORT:-5080}:8080"
+      - "127.0.0.1:${BACKEND_HOST_PORT:-5080}:8080"
     healthcheck:
       test: ["CMD", "dotnet", "Volunteer.WebAPI.dll", "--healthcheck-ready"]
       interval: 15s
@@ -57,7 +55,6 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: volunteer-frontend
     restart: unless-stopped
     depends_on:
       backend-api:
@@ -67,10 +64,9 @@ services:
       PORT: "3000"
       DATA_MODE: "api"
       DOTNET_API_URL: "http://backend-api:8080"
-      APP_ORIGIN: "${APP_ORIGIN:-http://localhost:3000}"
+      APP_ORIGIN: "${APP_ORIGIN:-http://localhost:${FRONTEND_HOST_PORT:-3000}}"
     ports:
-      - "${FRONTEND_HOST_PORT:-3000}:3000"
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:3000"
 
 volumes:
   sqlserver_data:
-    name: volunteer_sqlserver_2025_data

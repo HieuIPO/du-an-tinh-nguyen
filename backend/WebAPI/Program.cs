@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Volunteer.Application.Abstractions;
 using Volunteer.Application.Features.Attendance;
+using Volunteer.Application.Features.Certificates;
 using Volunteer.Application.Features.Auth;
 using Volunteer.Application.Features.Finalization;
 using Volunteer.Application.Features.Profile;
@@ -59,6 +60,7 @@ builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IRegistrationService, RegistrationService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IFinalizationService, FinalizationService>();
+builder.Services.AddScoped<ICertificateService, CertificateService>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
 

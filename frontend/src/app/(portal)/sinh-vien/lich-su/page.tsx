@@ -1,6 +1,8 @@
 import Link from "next/link";
 import styles from "@/components/attendance.module.css";
 import { myHistoryPath } from "@/lib/attendance-contract";
+import { eligibleForCertificate } from "@/lib/certificate-contract";
+import { CertificateButton } from "./certificate-button";
 import {
   attendanceStatusClass,
   attendanceStatusLabel,
@@ -79,6 +81,7 @@ export default async function StudentHistoryPage() {
           <h2>Chi tiết hoạt động đã chốt</h2>
           <span className="pill">{demo ? "Bản xem trước" : `${summary.items.length} hoạt động`}</span>
         </div>
+        <p><small>Giấy xác nhận thử nghiệm hệ thống; không phải văn bản chính thức của nhà trường.</small></p>
 
         {summary.items.length > 0 ? (
           <div className="table-scroll">
@@ -90,6 +93,7 @@ export default async function StudentHistoryPage() {
                   <th>Ngày tham gia</th>
                   <th>Kết quả</th>
                   <th>Số giờ</th>
+                  <th>Giấy xác nhận</th>
                 </tr>
               </thead>
               <tbody>
@@ -112,6 +116,11 @@ export default async function StudentHistoryPage() {
                     </td>
                     <td>
                       <strong>{formatHoursVi(item.recordedHours)} giờ</strong>
+                    </td>
+                    <td>
+                      {eligibleForCertificate(demo, item.attendanceStatus, item.recordedHours)
+                        ? <CertificateButton registrationId={item.registrationId} />
+                        : <span className="muted">Chưa đủ điều kiện</span>}
                     </td>
                   </tr>
                 ))}

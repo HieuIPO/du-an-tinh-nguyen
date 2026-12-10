@@ -38,6 +38,9 @@ public sealed class CanonicalSchemaIntegrationTests
         Assert.Contains("CREATE TABLE [AttendanceAuditLogs]", ddl);
         Assert.Contains("CREATE TABLE [Notifications]", ddl);
         Assert.Contains("CREATE TABLE [ActivityFeedbacks]", ddl);
+        Assert.Contains("CREATE TABLE [ParticipationCertificates]", ddl);
+        Assert.Contains("IX_ParticipationCertificates_RegistrationId_Version", ddl);
+        Assert.Contains("CK_ParticipationCertificates_PdfSize", ddl);
         Assert.Contains("[SearchText]", ddl);
 
         Assert.DoesNotContain("[AttendanceRecords]", ddl);
@@ -80,6 +83,7 @@ public sealed class CanonicalSchemaIntegrationTests
         Assert.Contains(nameof(AttendanceAuditLog), entityNames);
         Assert.Contains(nameof(Notification), entityNames);
         Assert.Contains(nameof(ActivityFeedback), entityNames);
+        Assert.Contains(nameof(ParticipationCertificate), entityNames);
         Assert.DoesNotContain("AttendanceRecord", entityNames);
 
         var activityType = db.Model.FindEntityType(typeof(Activity))!;
