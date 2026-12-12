@@ -9,7 +9,7 @@ export default async function EditActivityPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const api = isApiMode();
   const activity = api
-    ? await activityById(id)
+    ? await activityById(id, "organizer")
     : activities.find(item => item.id === id && item.organizationName === demoUsers.organizer.organizationName) ?? null;
   if (!activity) notFound();
   return <ActivityEditor activity={activity} apiMode={api} />;

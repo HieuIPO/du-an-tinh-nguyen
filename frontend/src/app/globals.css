@@ -1388,3 +1388,10 @@ h2{font-size:20px}
 .auth-card-register .auth-mobile-brand{display:block}
 .auth-card-register .auth-mobile-sub{display:block}
 }
+/* Cover Upload Box in Activity Editor */
+.editor-upload-box{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1.5px dashed #b9d7b5;background:#f7fbf6;border-radius:12px;padding:12px 14px}
+.editor-upload-info{display:flex;align-items:center;gap:11px;min-width:0}
+.editor-upload-icon{width:38px;height:38px;border-radius:10px;background:#e4f3e1;color:var(--primary);display:grid;place-items:center;flex-shrink:0}
+.editor-upload-info strong{display:block;font-size:13px;color:#0e2138}
+.editor-upload-info small{display:block;font-size:11.5px;color:#5a6b7c}
+.editor-upload-btns{display:flex;align-items:center;gap:6px}

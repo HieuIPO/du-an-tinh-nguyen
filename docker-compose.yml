@@ -70,7 +70,11 @@ services:
       APP_ORIGIN: "${APP_ORIGIN:-http://localhost:3000}"
     ports:
       - "${FRONTEND_HOST_PORT:-3000}:3000"
+    volumes:
+      - frontend_uploads:/app/.uploads
 
 volumes:
   sqlserver_data:
     name: volunteer_sqlserver_2025_data
+  frontend_uploads:
+    name: volunteer_frontend_uploads

@@ -21,8 +21,9 @@ export function Status({ kind, children }: { kind: "success" | "warning" | "dang
 }
 export function ActivityImage({ activity, className = "", priority = false, sizes }: { activity: Activity; className?: string; priority?: boolean; sizes?: string }) {
   const asset = activity.id === "hien-mau" ? "hien-mau.jpg" : activity.id === "tiep-suc" ? "tiep-suc-mua-thi.jpg" : "chu-nhat-xanh.jpg";
+  const src = activity.coverImageUrl || `/volunteer/${asset}`;
   const responsiveSizes = sizes ?? (className === "detail-cover" ? "(max-width: 767px) 100vw, (max-width: 1200px) 60vw, 800px" : "(max-width: 360px) calc(100vw - 46px), (max-width: 767px) 112px, (max-width: 1023px) 45vw, 360px");
-  return <Image className={className} src={`/volunteer/${asset}`} width={840} height={344} sizes={responsiveSizes} priority={priority} alt={`Ảnh minh họa hoạt động ${activity.title}`} />;
+  return <Image className={className} src={src} unoptimized={Boolean(activity.coverImageUrl)} width={840} height={344} sizes={responsiveSizes} priority={priority} alt={`Ảnh minh họa hoạt động ${activity.title}`} />;
 }
 export function DateMeta({ activity, detailed = false }: { activity: Activity; detailed?: boolean }) {
   return <div className="meta-list">

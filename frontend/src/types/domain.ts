@@ -16,6 +16,7 @@ export interface Activity {
   approvedCount: number;
   expectedHours: number;
   status: ActivityStatus;
+  coverImageUrl?: string | null;
 }
 export interface Registration { id: string; activityId: string; activityTitle: string; studentId: string; studentName: string; studentCode: string | null; status: "pending" | "approved" | "rejected" | "cancelled"; decisionReason: string | null; attendanceStatus: "unmarked" | "present" | "absent"; checkedInAt: string | null; recordedHours: number | null; createdAt: string; updatedAt: string }
 export interface HistorySummary { totalConfirmedHours: number; completedActivitiesCount: number; items: { registrationId: string; activityId: string; activityTitle: string; category: string; startsAt: string; endsAt: string; attendanceStatus: string; recordedHours: number }[] }
