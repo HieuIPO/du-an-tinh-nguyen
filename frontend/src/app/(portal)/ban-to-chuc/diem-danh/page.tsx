@@ -1,11 +1,17 @@
 import { OrganizerAttendance } from "@/components/organizer-attendance";
+import { filterAttendanceEligibleActivities } from "@/lib/attendance-rules";
 import { loadOrganizerAttendanceWorkspace } from "@/lib/server/attendance";
 import { isApiMode, requireRole } from "@/lib/server/session";
 
 export default async function OrganizerAttendancePage({
   searchParams,
 }: {
-  searchParams: Promise<{ activity?: string; activityPage?: string; activitySearch?: string }>;
+  searchParams: Promise<{
+    activity?: string;
+    activityPage?: string;
+    activitySearch?: string;
+    showCompleted?: string;
+  }>;
 }) {
   await requireRole("organizer");
   const api = isApiMode();
@@ -14,29 +20,49 @@ export default async function OrganizerAttendancePage({
   }
 
   const params = await searchParams;
+  const showCompleted = params.showCompleted === "1";
   let workspace = await loadOrganizerAttendanceWorkspace(params);
 
-  if (!params.activity && !workspace.selectedActivity && workspace.activityOptions.length > 0) {
-    const preferred =
-      workspace.activityOptions.find((item) => item.status === "open") ??
-      workspace.activityOptions[0];
+  const completedCount = workspace.activityOptions.filter(
+    (item) => item.status === "completed",
+  ).length;
+  const eligibleOptions = filterAttendanceEligibleActivities(
+    workspace.activityOptions,
+    workspace.serverNowMs,
+    showCompleted,
+  );
+
+  const selectedInEligible = Boolean(
+    workspace.selectedActivity &&
+      eligibleOptions.some((item) => item.id === workspace.selectedActivity?.id),
+  );
+
+  if (!selectedInEligible && eligibleOptions.length > 0) {
     workspace = await loadOrganizerAttendanceWorkspace({
       ...params,
-      activity: preferred.id,
+      activity: eligibleOptions[0].id,
     });
   }
 
-  const selectedId = workspace.selectedActivity?.id ?? workspace.activityOptions[0]?.id ?? "empty";
+  const activeSelection = selectedInEligible
+    ? workspace.selectedActivity
+    : eligibleOptions.length > 0
+      ? workspace.selectedActivity
+      : null;
+
+  const selectedId = activeSelection?.id ?? "empty";
 
   return (
     <OrganizerAttendance
-      key={selectedId}
+      key={`${selectedId}-${showCompleted ? "all" : "active"}`}
       apiMode
-      apiActivities={workspace.activityOptions}
-      apiSelectedId={workspace.selectedActivity?.id}
-      apiRegistrations={workspace.registrations}
-      apiSessions={workspace.sessions}
-      apiLoadError={workspace.loadError}
+      apiActivities={eligibleOptions}
+      apiSelectedId={activeSelection?.id}
+      apiRegistrations={activeSelection ? workspace.registrations : []}
+      apiSessions={activeSelection ? workspace.sessions : []}
+      apiLoadError={activeSelection ? workspace.loadError : ""}
+      showCompleted={showCompleted}
+      completedCount={completedCount}
     />
   );
 }

@@ -6,6 +6,7 @@ import {
   buildOrganizerAttendanceHref,
   encodeQrSessionPayload,
   evaluateFinalizationReadiness,
+  filterAttendanceEligibleActivities,
   formatQrCameraError,
   isValidGuid,
   mergeSelectedActivityOption,
@@ -285,4 +286,28 @@ test("mergeSelectedActivityOption keeps selected activity present when paging pa
     onPage.map((item) => item.id),
     [reg1, reg2],
   );
+});
+
+test("filterAttendanceEligibleActivities keeps only started open/closed activities unless includeCompleted is true", () => {
+  const nowMs = Date.parse("2026-12-12T16:00:00Z");
+  const startedOpen = { ...makeActivity("1", "Started open"), status: "open" as const, startsAt: "2026-12-12T10:00:00Z" };
+  const startedClosed = { ...makeActivity("2", "Started closed"), status: "closed" as const, startsAt: "2026-12-12T16:00:00Z" };
+  const futureOpen = { ...makeActivity("3", "Future open"), status: "open" as const, startsAt: "2026-12-17T07:30:00+07:00" };
+  const draft = { ...makeActivity("4", "Draft"), status: "draft" as const, startsAt: "2026-12-12T10:00:00Z" };
+  const cancelled = { ...makeActivity("5", "Cancelled"), status: "cancelled" as const, startsAt: "2026-12-12T10:00:00Z" };
+  const completed = { ...makeActivity("6", "Completed"), status: "completed" as const, startsAt: "2026-12-10T10:00:00Z" };
+
+  const activeOnly = filterAttendanceEligibleActivities(
+    [startedOpen, startedClosed, futureOpen, draft, cancelled, completed],
+    nowMs,
+    false,
+  );
+  assert.deepEqual(activeOnly.map((a) => a.id), ["1", "2"]);
+
+  const withCompleted = filterAttendanceEligibleActivities(
+    [startedOpen, startedClosed, futureOpen, draft, cancelled, completed],
+    nowMs,
+    true,
+  );
+  assert.deepEqual(withCompleted.map((a) => a.id), ["1", "2", "6"]);
 });

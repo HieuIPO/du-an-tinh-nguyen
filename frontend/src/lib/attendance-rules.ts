@@ -376,3 +376,18 @@ export function mergeSelectedActivityOption<T extends Pick<Activity, "id">>(
 export function formatHoursVi(hours: number): string {
   return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(hours);
 }
+
+export function filterAttendanceEligibleActivities<
+  T extends Pick<Activity, "id" | "status" | "startsAt">,
+>(items: ReadonlyArray<T>, nowMs: number, includeCompleted = false): T[] {
+  return items.filter((item) => {
+    if (item.status === "draft" || item.status === "cancelled") {
+      return false;
+    }
+    if (item.status === "completed") {
+      return includeCompleted;
+    }
+    const startsMs = Date.parse(item.startsAt);
+    return Number.isFinite(startsMs) && startsMs <= nowMs;
+  });
+}

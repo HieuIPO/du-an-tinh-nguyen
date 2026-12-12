@@ -125,6 +125,8 @@ export function OrganizerAttendance({
   apiRegistrations,
   apiSessions,
   apiLoadError = "",
+  showCompleted = false,
+  completedCount = 0,
 }: {
   apiMode?: boolean;
   apiActivities?: Activity[];
@@ -132,13 +134,15 @@ export function OrganizerAttendance({
   apiRegistrations?: Registration[];
   apiSessions?: AttendanceSessionSummary[];
   apiLoadError?: string;
+  showCompleted?: boolean;
+  completedCount?: number;
 }) {
   const router = useRouter();
-  const activityPool = apiMode && apiActivities?.length ? apiActivities : activities;
-  const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0].id);
+  const activityPool = apiMode ? (apiActivities ?? []) : activities;
+  const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0]?.id || "");
   const selectedActivity = activityPool.find((a) => a.id === activityId) ?? activityPool[0];
 
-  const seededRows: AttendanceRow[] = apiMode
+  const seededRows: AttendanceRow[] = apiMode && selectedActivity
     ? (apiRegistrations ?? [])
         .filter((r) => r.status === "approved")
         .map((r) => ({
@@ -158,7 +162,7 @@ export function OrganizerAttendance({
   const [confirmFilter, setConfirmFilter] = useState<"all" | "confirmed" | "pending">("all");
   const [selectedCodes, setSelectedCodes] = useState<string[]>(apiMode ? [] : ["22110001"]);
   const [showFinalizeModal, setShowFinalizeModal] = useState(false);
-  const [finalized, setFinalized] = useState(selectedActivity.status === "completed");
+  const [finalized, setFinalized] = useState(selectedActivity?.status === "completed");
 
   const [openedSession, setOpenedSession] = useState<AttendanceSessionOpened | null>(null);
   const [closedSessionIds, setClosedSessionIds] = useState<string[]>([]);
@@ -170,6 +174,7 @@ export function OrganizerAttendance({
   const [pending, startTransition] = useTransition();
 
   const isReadOnly =
+    !selectedActivity ||
     finalized ||
     selectedActivity.status === "cancelled" ||
     selectedActivity.status === "draft";
@@ -354,6 +359,21 @@ export function OrganizerAttendance({
         <p>Quản lý điểm danh, xác nhận hoàn thành và chốt kết quả hoạt động.</p>
       </header>
 
+      {apiMode && !selectedActivity ? (
+        <section className="panel" style={{ padding: "28px 24px", textAlign: "center", display: "grid", gap: 12, justifyItems: "center" }}>
+          <CalendarDays size={28} style={{ color: "var(--primary)" }} aria-hidden="true" />
+          <h2 style={{ fontSize: 18, margin: 0 }}>Chưa có hoạt động đang diễn ra</h2>
+          <p style={{ margin: 0, color: "var(--text-secondary)", maxWidth: 520 }}>
+            Hiện chưa có hoạt động nào đang diễn ra để điểm danh. Hoạt động sẽ tự động xuất hiện tại đây khi đến giờ bắt đầu.
+          </p>
+          {completedCount > 0 && !showCompleted && (
+            <Link className="button button-secondary button-sm" href="/ban-to-chuc/diem-danh?showCompleted=1">
+              Xem hoạt động đã chốt kết quả ({completedCount})
+            </Link>
+          )}
+        </section>
+      ) : (
+        <>
       <div className="att-selector-row">
         <span className="att-selector-label">Chọn hoạt động</span>
         <div className="att-select-box">
@@ -365,7 +385,8 @@ export function OrganizerAttendance({
               const nextId = e.target.value;
               setActivityId(nextId);
               if (apiMode) {
-                router.push(`/ban-to-chuc/diem-danh?activity=${nextId}`);
+                const suffix = showCompleted ? "&showCompleted=1" : "";
+                router.push(`/ban-to-chuc/diem-danh?activity=${nextId}${suffix}`);
               } else {
                 setFinalized(false);
               }
@@ -382,6 +403,15 @@ export function OrganizerAttendance({
           <span className="att-live-dot" aria-hidden="true" />
           {statusPillText(selectedActivity.status, finalized)}
         </span>
+        {apiMode && completedCount > 0 && (
+          <Link
+            className="text-link"
+            style={{ fontSize: 13 }}
+            href={showCompleted ? "/ban-to-chuc/diem-danh" : "/ban-to-chuc/diem-danh?showCompleted=1"}
+          >
+            {showCompleted ? "Chỉ xem đang diễn ra" : `Xem cả đã chốt (${completedCount})`}
+          </Link>
+        )}
       </div>
 
       {feedback && (
@@ -790,6 +820,8 @@ export function OrganizerAttendance({
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );
