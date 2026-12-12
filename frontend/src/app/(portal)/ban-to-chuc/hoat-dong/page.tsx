@@ -33,7 +33,7 @@ export default async function Management({
           <h2>Danh sách hoạt động ({result.totalCount})</h2>
           {demo && <span className="pill">Dữ liệu mẫu</span>}
         </div>
-        <ActivityTable items={result.items} management />
+        <ActivityTable items={result.items} management apiMode={!demo} />
         {!demo && result.totalCount > result.pageSize && (
           <nav aria-label="Phân trang hoạt động" className="pagination">
             {page > 1 && <Link href={`/ban-to-chuc/hoat-dong?page=${page - 1}`}>Trang trước</Link>}

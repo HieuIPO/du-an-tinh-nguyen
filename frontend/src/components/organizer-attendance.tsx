@@ -1,9 +1,22 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { finalizeActivityAction, setManualAttendanceAction } from "@/app/(portal)/ban-to-chuc/diem-danh/actions";
-import type { Activity, Registration } from "@/types/domain";
+import { useRouter } from "next/navigation";
+import {
+  closeQrSessionAction,
+  finalizeActivityAction,
+  openQrSessionAction,
+  setManualAttendanceAction,
+} from "@/app/(portal)/ban-to-chuc/diem-danh/actions";
+import type {
+  AttendanceSessionOpened,
+  AttendanceSessionSummary,
+} from "@/lib/attendance-contract";
+import { buildQrSvgPath, generateQrMatrix } from "@/lib/attendance-qr";
+import { activityStatusLabel } from "@/lib/activity-status";
+import { dateLabel, timeLabel } from "@/lib/ui-format";
+import type { Activity, ActivityStatus, Registration } from "@/types/domain";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -11,9 +24,12 @@ import {
   Check,
   CheckCircle2,
   Clock3,
+  Copy,
   Info,
   Lock,
+  PowerOff,
   QrCode,
+  RefreshCw,
   Search,
   UserRound,
   X,
@@ -68,30 +84,72 @@ function SampleQrGraphic() {
   );
 }
 
+function LiveQrSvg({ payload }: { payload: string }) {
+  const qr = useMemo(() => {
+    try {
+      const matrix = generateQrMatrix(payload);
+      return { size: matrix.size, path: buildQrSvgPath(matrix) };
+    } catch {
+      return null;
+    }
+  }, [payload]);
+
+  if (!qr) return <SampleQrGraphic />;
+
+  const viewSize = qr.size + 4;
+  return (
+    <svg
+      className="att-qr-svg"
+      viewBox={`-2 -2 ${viewSize} ${viewSize}`}
+      width="104"
+      height="104"
+      role="img"
+      aria-label={`Mã QR điểm danh ${payload}`}
+    >
+      <rect x="-2" y="-2" width={viewSize} height={viewSize} rx="1.5" fill="#ffffff" />
+      <path d={qr.path} fill="#142238" />
+    </svg>
+  );
+}
+
+function statusPillText(status: ActivityStatus, finalized: boolean): string {
+  if (finalized || status === "completed") return "Đã chốt kết quả";
+  if (status === "open") return "Đang diễn ra";
+  return activityStatusLabel(status);
+}
+
 export function OrganizerAttendance({
   apiMode = false,
   apiActivities,
   apiSelectedId,
   apiRegistrations,
+  apiSessions,
+  apiLoadError = "",
 }: {
   apiMode?: boolean;
   apiActivities?: Activity[];
   apiSelectedId?: string;
   apiRegistrations?: Registration[];
+  apiSessions?: AttendanceSessionSummary[];
+  apiLoadError?: string;
 }) {
+  const router = useRouter();
   const activityPool = apiMode && apiActivities?.length ? apiActivities : activities;
   const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0].id);
   const selectedActivity = activityPool.find((a) => a.id === activityId) ?? activityPool[0];
-  const seededRows: AttendanceRow[] = apiMode && apiRegistrations
-    ? apiRegistrations.map((r) => ({
-        registrationId: r.id,
-        name: r.studentName,
-        code: r.studentCode ?? r.studentId.slice(0, 8),
-        qrScanned: Boolean(r.checkedInAt),
-        expectedHours: selectedActivity.expectedHours,
-        confirmedHours: r.recordedHours,
-        confirmed: r.attendanceStatus === "present",
-      }))
+
+  const seededRows: AttendanceRow[] = apiMode
+    ? (apiRegistrations ?? [])
+        .filter((r) => r.status === "approved")
+        .map((r) => ({
+          registrationId: r.id,
+          name: r.studentName,
+          code: r.studentCode ?? r.studentId.slice(0, 8),
+          qrScanned: Boolean(r.checkedInAt),
+          expectedHours: selectedActivity.expectedHours,
+          confirmedHours: r.recordedHours,
+          confirmed: r.attendanceStatus === "present",
+        }))
     : initialAttendance;
 
   const [rows, setRows] = useState<AttendanceRow[]>(seededRows);
@@ -101,7 +159,28 @@ export function OrganizerAttendance({
   const [selectedCodes, setSelectedCodes] = useState<string[]>(apiMode ? [] : ["22110001"]);
   const [showFinalizeModal, setShowFinalizeModal] = useState(false);
   const [finalized, setFinalized] = useState(selectedActivity.status === "completed");
-  const [, startTransition] = useTransition();
+
+  const [openedSession, setOpenedSession] = useState<AttendanceSessionOpened | null>(null);
+  const [closedSessionIds, setClosedSessionIds] = useState<string[]>([]);
+  const [durationMinutes, setDurationMinutes] = useState("30");
+  const [copiedToken, setCopiedToken] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "error" | "success"; text: string } | null>(
+    apiLoadError ? { type: "error", text: apiLoadError } : null,
+  );
+  const [pending, startTransition] = useTransition();
+
+  const isReadOnly =
+    finalized ||
+    selectedActivity.status === "cancelled" ||
+    selectedActivity.status === "draft";
+
+  const openSummary = useMemo(() => {
+    if (!apiMode || !apiSessions?.length) return null;
+    return apiSessions.find((s) => s.isOpen && !closedSessionIds.includes(s.sessionId)) ?? null;
+  }, [apiMode, apiSessions, closedSessionIds]);
+
+  const activeSession =
+    openedSession && !closedSessionIds.includes(openedSession.sessionId) ? openedSession : null;
 
   const filtered = rows.filter((r) => {
     if (qrFilter === "scanned" && !r.qrScanned) return false;
@@ -113,10 +192,13 @@ export function OrganizerAttendance({
   });
 
   const visibleCodes = filtered.map((r) => r.code);
-  const allVisibleSelected = visibleCodes.length > 0 && visibleCodes.every((c) => selectedCodes.includes(c));
+  const allVisibleSelected =
+    visibleCodes.length > 0 && visibleCodes.every((c) => selectedCodes.includes(c));
 
   function toggleOne(code: string) {
-    setSelectedCodes((prev) => (prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]));
+    setSelectedCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code],
+    );
   }
 
   function toggleAll() {
@@ -127,10 +209,69 @@ export function OrganizerAttendance({
     }
   }
 
+  function handleOpenQrSession() {
+    if (!apiMode || isReadOnly) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const fd = new FormData();
+      fd.set("durationMinutes", durationMinutes);
+      const res = await openQrSessionAction(
+        selectedActivity.id,
+        { error: "", success: "", session: null },
+        fd,
+      );
+      if (res.error) {
+        setFeedback({ type: "error", text: res.error });
+        return;
+      }
+      if (res.session) {
+        setOpenedSession(res.session);
+        setCopiedToken(false);
+        setFeedback({ type: "success", text: res.success });
+      }
+      router.refresh();
+    });
+  }
+
+  function handleCloseQrSession(sessionId: string) {
+    if (!apiMode) return;
+    setFeedback(null);
+    startTransition(async () => {
+      const res = await closeQrSessionAction(sessionId, selectedActivity.id, {
+        error: "",
+        success: "",
+        closedSessionId: "",
+      });
+      if (res.error) {
+        setFeedback({ type: "error", text: res.error });
+        return;
+      }
+      setClosedSessionIds((prev) => [...prev, sessionId]);
+      if (openedSession?.sessionId === sessionId) {
+        setOpenedSession(null);
+      }
+      setFeedback({ type: "success", text: res.success });
+      router.refresh();
+    });
+  }
+
+  async function handleCopyToken(token: string) {
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopiedToken(true);
+      setTimeout(() => setCopiedToken(false), 2000);
+    } catch {
+      setCopiedToken(false);
+    }
+  }
+
   function applyConfirm(nextConfirmed: boolean) {
-    if (finalized || selectedCodes.length === 0) return;
+    if (isReadOnly || selectedCodes.length === 0) return;
     const set = new Set(selectedCodes);
     const targets = rows.filter((r) => set.has(r.code) && r.registrationId);
+    const previousRows = rows;
+
+    setFeedback(null);
     setRows((prev) =>
       prev.map((r) =>
         set.has(r.code)
@@ -138,23 +279,64 @@ export function OrganizerAttendance({
           : r,
       ),
     );
+
     if (apiMode && targets.length > 0) {
       startTransition(async () => {
         for (const row of targets) {
           const fd = new FormData();
-          fd.set("registrationId", row.registrationId as string);
-          fd.set("activityId", selectedActivity.id);
-          fd.set("attendanceStatus", nextConfirmed ? "present" : "absent");
-          fd.set("reason", nextConfirmed ? "Xác nhận tham gia trên cổng Ban tổ chức" : "Hủy xác nhận tham gia");
-          await setManualAttendanceAction(
+          fd.set("status", nextConfirmed ? "present" : "absent");
+          fd.set(
+            "reason",
+            nextConfirmed ? "Xác nhận tham gia trên cổng Ban tổ chức" : "Hủy xác nhận tham gia",
+          );
+          const res = await setManualAttendanceAction(
             row.registrationId as string,
             selectedActivity.id,
             { error: "", success: "", updatedAt: "" },
             fd,
           );
+          if (res.error) {
+            setRows(previousRows);
+            setFeedback({ type: "error", text: res.error });
+            return;
+          }
         }
+        setFeedback({
+          type: "success",
+          text: nextConfirmed
+            ? `Đã xác nhận hoàn thành cho ${targets.length} sinh viên.`
+            : `Đã hủy xác nhận cho ${targets.length} sinh viên.`,
+        });
+        router.refresh();
       });
     }
+  }
+
+  function handleFinalize() {
+    if (!apiMode) {
+      setFinalized(true);
+      setShowFinalizeModal(false);
+      return;
+    }
+
+    setFeedback(null);
+    setShowFinalizeModal(false);
+    startTransition(async () => {
+      const fd = new FormData();
+      fd.set("confirmFinalize", "yes");
+      const res = await finalizeActivityAction(
+        selectedActivity.id,
+        { error: "", success: "", result: null },
+        fd,
+      );
+      if (res.error) {
+        setFeedback({ type: "error", text: res.error });
+        return;
+      }
+      setFinalized(true);
+      setFeedback({ type: "success", text: res.success });
+      router.refresh();
+    });
   }
 
   return (
@@ -180,8 +362,13 @@ export function OrganizerAttendance({
             aria-label="Chọn hoạt động"
             value={activityId}
             onChange={(e) => {
-              setActivityId(e.target.value);
-              setFinalized(false);
+              const nextId = e.target.value;
+              setActivityId(nextId);
+              if (apiMode) {
+                router.push(`/ban-to-chuc/diem-danh?activity=${nextId}`);
+              } else {
+                setFinalized(false);
+              }
             }}
           >
             {activityPool.map((a) => (
@@ -191,11 +378,21 @@ export function OrganizerAttendance({
             ))}
           </select>
         </div>
-        <span className={`att-live-pill${finalized ? " is-finalized" : ""}`}>
+        <span className={`att-live-pill${finalized || isReadOnly ? " is-finalized" : ""}`}>
           <span className="att-live-dot" aria-hidden="true" />
-          {finalized ? "Đã chốt kết quả" : "Đang diễn ra"}
+          {statusPillText(selectedActivity.status, finalized)}
         </span>
       </div>
+
+      {feedback && (
+        <p
+          className={feedback.type === "error" ? "notice" : "form-note"}
+          role={feedback.type === "error" ? "alert" : "status"}
+          style={{ marginBottom: 14 }}
+        >
+          {feedback.text}
+        </p>
+      )}
 
       <div className="att-top-grid">
         <section className="att-card att-qr-card" aria-label="Phiên điểm danh QR">
@@ -203,29 +400,147 @@ export function OrganizerAttendance({
             <QrCode size={18} aria-hidden="true" />
             <h2>Phiên điểm danh (QR)</h2>
           </div>
-          <div className="att-qr-body">
-            <SampleQrGraphic />
-            <div className="att-qr-meta">
+
+          {!apiMode ? (
+            <div className="att-qr-body">
+              <SampleQrGraphic />
+              <div className="att-qr-meta">
+                <p className="att-qr-status">
+                  <span className="att-live-dot" aria-hidden="true" />
+                  {finalized ? "Đã đóng phiên" : "Đang hoạt động"}
+                </p>
+                <p>
+                  <QrCode size={14} aria-hidden="true" />
+                  <span>
+                    Mã phiên: <strong>CNX-230325</strong>
+                  </span>
+                </p>
+                <p>
+                  <Clock3 size={14} aria-hidden="true" />
+                  <span>Bắt đầu: 07:00, 14/12/2026</span>
+                </p>
+                <p>
+                  <Clock3 size={14} aria-hidden="true" />
+                  <span>Kết thúc: 11:30, 14/12/2026</span>
+                </p>
+              </div>
+            </div>
+          ) : activeSession ? (
+            <div className="att-qr-body">
+              <LiveQrSvg payload={activeSession.qrToken} />
+              <div className="att-qr-meta">
+                <p className="att-qr-status">
+                  <span className="att-live-dot" aria-hidden="true" />
+                  Đang mở phiên điểm danh
+                </p>
+                <div className="att-token-row">
+                  <span>
+                    Mã nhập tay: <strong className="att-token-code">{activeSession.qrToken}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="att-copy-btn"
+                    onClick={() => handleCopyToken(activeSession.qrToken)}
+                  >
+                    <Copy size={13} aria-hidden="true" />
+                    {copiedToken ? "Đã chép" : "Sao chép"}
+                  </button>
+                </div>
+                <p>
+                  <Clock3 size={14} aria-hidden="true" />
+                  <span>Mở lúc: {timeLabel(activeSession.openedAt)}, {dateLabel(activeSession.openedAt)}</span>
+                </p>
+                <p>
+                  <Clock3 size={14} aria-hidden="true" />
+                  <span>Hết hạn: {timeLabel(activeSession.expiresAt)}, {dateLabel(activeSession.expiresAt)}</span>
+                </p>
+                <div className="att-qr-controls">
+                  <button
+                    type="button"
+                    className="button button-secondary button-sm"
+                    disabled={pending}
+                    onClick={() => handleCloseQrSession(activeSession.sessionId)}
+                  >
+                    <PowerOff size={14} aria-hidden="true" />
+                    Đóng phiên QR
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : openSummary ? (
+            <div className="att-qr-empty">
               <p className="att-qr-status">
                 <span className="att-live-dot" aria-hidden="true" />
-                {finalized ? "Đã đóng phiên" : "Đang hoạt động"}
+                Đang có phiên QR mở (hết hạn lúc {timeLabel(openSummary.expiresAt)}, {dateLabel(openSummary.expiresAt)})
               </p>
-              <p>
-                <QrCode size={14} aria-hidden="true" />
-                <span>
-                  Mã phiên: <strong>CNX-230325</strong>
-                </span>
+              <p className="att-qr-hint">
+                Vì lý do bảo mật, mã QR cũ không được hiển thị lại sau khi tải lại trang. Bạn có thể tạo mã QR mới hoặc đóng phiên hiện tại.
               </p>
-              <p>
-                <Clock3 size={14} aria-hidden="true" />
-                <span>Bắt đầu: 07:00, 14/12/2026</span>
-              </p>
-              <p>
-                <Clock3 size={14} aria-hidden="true" />
-                <span>Kết thúc: 11:30, 14/12/2026</span>
-              </p>
+              <div className="att-qr-controls">
+                <select
+                  aria-label="Thời lượng phiên QR"
+                  value={durationMinutes}
+                  onChange={(e) => setDurationMinutes(e.target.value)}
+                  disabled={pending || isReadOnly}
+                >
+                  <option value="15">15 phút</option>
+                  <option value="30">30 phút</option>
+                  <option value="60">60 phút</option>
+                  <option value="120">120 phút</option>
+                </select>
+                <button
+                  type="button"
+                  className="button button-primary button-sm"
+                  disabled={pending || isReadOnly}
+                  onClick={handleOpenQrSession}
+                >
+                  <RefreshCw size={14} aria-hidden="true" />
+                  Tạo mã QR mới
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary button-sm"
+                  disabled={pending}
+                  onClick={() => handleCloseQrSession(openSummary.sessionId)}
+                >
+                  <PowerOff size={14} aria-hidden="true" />
+                  Đóng phiên QR
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="att-qr-empty">
+              <p className="att-qr-hint">
+                {isReadOnly
+                  ? "Hoạt động này đã kết thúc hoặc chưa phát hành nên không thể mở phiên QR."
+                  : "Chưa có phiên điểm danh QR nào đang mở. Mở phiên để sinh mã QR và mã số cho sinh viên điểm danh."}
+              </p>
+              {!isReadOnly && (
+                <div className="att-qr-controls">
+                  <select
+                    aria-label="Thời lượng phiên QR"
+                    value={durationMinutes}
+                    onChange={(e) => setDurationMinutes(e.target.value)}
+                    disabled={pending}
+                  >
+                    <option value="15">15 phút</option>
+                    <option value="30">30 phút</option>
+                    <option value="60">60 phút</option>
+                    <option value="120">120 phút</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="button button-primary button-sm"
+                    disabled={pending}
+                    onClick={handleOpenQrSession}
+                  >
+                    <QrCode size={14} aria-hidden="true" />
+                    {pending ? "Đang mở…" : "Mở phiên QR điểm danh"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="att-card att-legend-card" aria-label="Phân biệt 2 trạng thái">
@@ -282,7 +597,7 @@ export function OrganizerAttendance({
           </select>
         </div>
 
-        <span className="att-total-label">68 sinh viên</span>
+        <span className="att-total-label">{filtered.length} sinh viên</span>
       </div>
 
       <section className="att-table-card" aria-label="Danh sách điểm danh">
@@ -351,6 +666,13 @@ export function OrganizerAttendance({
                   </td>
                 </tr>
               ))}
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="att-empty-row">
+                    Chưa có sinh viên đã duyệt nào cho hoạt động này.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -393,7 +715,7 @@ export function OrganizerAttendance({
           <button
             type="button"
             className="button button-primary att-btn-confirm"
-            disabled={finalized || selectedCodes.length === 0}
+            disabled={isReadOnly || pending || selectedCodes.length === 0}
             onClick={() => applyConfirm(true)}
           >
             <Check size={15} aria-hidden="true" />
@@ -402,7 +724,7 @@ export function OrganizerAttendance({
           <button
             type="button"
             className="att-btn-unconfirm"
-            disabled={finalized || selectedCodes.length === 0}
+            disabled={isReadOnly || pending || selectedCodes.length === 0}
             onClick={() => applyConfirm(false)}
           >
             <X size={15} aria-hidden="true" />
@@ -411,11 +733,11 @@ export function OrganizerAttendance({
           <button
             type="button"
             className="button button-primary att-btn-finalize"
-            disabled={finalized}
+            disabled={isReadOnly || pending}
             onClick={() => setShowFinalizeModal(true)}
           >
             <Lock size={15} aria-hidden="true" />
-            {finalized ? "Đã chốt kết quả" : "Chốt kết quả"}
+            {finalized ? "Đã chốt kết quả" : "Kết thúc & chốt kết quả"}
           </button>
         </div>
       </div>
@@ -430,7 +752,7 @@ export function OrganizerAttendance({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="att-modal-head">
-              <h2 id="att-modal-title">Chốt kết quả hoạt động</h2>
+              <h2 id="att-modal-title">Kết thúc &amp; chốt kết quả hoạt động</h2>
               <button type="button" aria-label="Đóng hộp thoại" onClick={() => setShowFinalizeModal(false)}>
                 <X size={18} aria-hidden="true" />
               </button>
@@ -441,6 +763,7 @@ export function OrganizerAttendance({
               <div>
                 <strong>Sau khi chốt kết quả:</strong>
                 <ul>
+                  <li>Hoạt động chuyển sang trạng thái Đã kết thúc.</li>
                   <li>Không thể chỉnh sửa điểm danh, xác nhận hoàn thành và số giờ.</li>
                   <li>Kết quả sẽ được dùng để ghi nhận giờ tình nguyện cho sinh viên.</li>
                 </ul>
@@ -448,7 +771,7 @@ export function OrganizerAttendance({
             </div>
 
             <p className="att-modal-question">
-              Bạn có chắc chắn muốn chốt kết quả hoạt động &ldquo;{selectedActivity.title}&rdquo; không?
+              Bạn có chắc chắn muốn kết thúc và chốt kết quả hoạt động &ldquo;{selectedActivity.title}&rdquo; không?
             </p>
 
             <div className="att-modal-actions">
@@ -458,20 +781,11 @@ export function OrganizerAttendance({
               <button
                 type="button"
                 className="button button-primary att-modal-submit"
-                onClick={() => {
-                  setFinalized(true);
-                  setShowFinalizeModal(false);
-                  if (apiMode) {
-                    startTransition(async () => {
-                      const fd = new FormData();
-                      fd.set("activityId", selectedActivity.id);
-                      await finalizeActivityAction(selectedActivity.id, { error: "", success: "", result: null }, fd);
-                    });
-                  }
-                }}
+                disabled={pending}
+                onClick={handleFinalize}
               >
                 <CheckCircle2 size={16} aria-hidden="true" />
-                Chốt kết quả
+                {pending ? "Đang chốt…" : "Chốt kết quả"}
               </button>
             </div>
           </div>

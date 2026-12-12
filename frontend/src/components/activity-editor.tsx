@@ -1,14 +1,28 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ImagePlus, Trash2, Upload } from "lucide-react";
-import { saveActivity, type ActivityActionResult } from "@/app/(portal)/activity-management-actions";
-import { localDateTimeInVietnam } from "@/lib/activity-input";
-import type { Activity } from "@/types/domain";
+import { useRouter } from "next/navigation";
+import { Copy, ImagePlus, Trash2, Upload } from "lucide-react";
+import {
+  changeActivityStatus,
+  saveActivity,
+  type ActivityActionResult,
+} from "@/app/(portal)/activity-management-actions";
+import {
+  allowedActivityTransitions,
+  localDateTimeInVietnam,
+  vietnamDateTimeToIso,
+} from "@/lib/activity-input";
+import { activityStatusLabel } from "@/lib/activity-status";
+import type { Activity, ActivityStatus } from "@/types/domain";
 
-type ActivityEditorProps = { activity?: Activity; apiMode?: boolean };
+type ActivityEditorProps = {
+  activity?: Activity;
+  template?: Activity;
+  apiMode?: boolean;
+};
 
 const previewImage: Record<string, string> = {
   "chu-nhat-xanh": "/volunteer/chu-nhat-xanh.jpg",
@@ -19,16 +33,48 @@ const previewImage: Record<string, string> = {
 const MAX_COVER_BYTES = 3 * 1024 * 1024;
 const initial: ActivityActionResult = { error: "", success: "" };
 
-export function ActivityEditor({ activity, apiMode = false }: ActivityEditorProps) {
+const transitionButtonLabels: Record<"open" | "closed" | "cancelled", string> = {
+  open: "Mở nhận đăng ký",
+  closed: "Đóng đăng ký",
+  cancelled: "Hủy hoạt động",
+};
+
+function computeAutoEndsAt(startsAtLocal: string, expectedHoursRaw: string): string {
+  const isoStart = vietnamDateTimeToIso(startsAtLocal);
+  if (!isoStart) return "";
+  const parsedHours = Number(expectedHoursRaw);
+  const durationHours = Number.isFinite(parsedHours) && parsedHours > 0 ? Math.max(parsedHours, 1) : 4;
+  const endMs = new Date(isoStart).getTime() + durationHours * 60 * 60 * 1000;
+  return localDateTimeInVietnam(new Date(endMs).toISOString());
+}
+
+export function ActivityEditor({ activity, template, apiMode = false }: ActivityEditorProps) {
+  const router = useRouter();
   const editing = Boolean(activity);
+  const seed = activity ?? template;
   const [state, action, pending] = useActionState(saveActivity.bind(null, activity?.id ?? null), initial);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [previewTitle, setPreviewTitle] = useState(activity?.title ?? "");
-  const [previewDesc, setPreviewDesc] = useState(activity?.description ?? "");
+  const [previewTitle, setPreviewTitle] = useState(seed?.title ?? "");
+  const [previewDesc, setPreviewDesc] = useState(seed?.description ?? "");
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const [fileError, setFileError] = useState<string>("");
+
+  const [startsAtValue, setStartsAtValue] = useState(
+    activity ? localDateTimeInVietnam(activity.startsAt) : "",
+  );
+  const [expectedHoursValue, setExpectedHoursValue] = useState(
+    seed?.expectedHours ? String(seed.expectedHours) : "4",
+  );
+  const computedEndsAt = useMemo(
+    () => computeAutoEndsAt(startsAtValue, expectedHoursValue),
+    [startsAtValue, expectedHoursValue],
+  );
+
+  const [statusError, setStatusError] = useState("");
+  const [statusSuccess, setStatusSuccess] = useState("");
+  const [statusPending, startStatusTransition] = useTransition();
 
   useEffect(() => {
     return () => {
@@ -36,7 +82,9 @@ export function ActivityEditor({ activity, apiMode = false }: ActivityEditorProp
     };
   }, [localPreviewUrl]);
 
-  const savedCover = activity?.coverImageUrl ?? (activity ? previewImage[activity.id] ?? "/volunteer/banner.jpg" : "/volunteer/banner.jpg");
+  const savedCover =
+    seed?.coverImageUrl ??
+    (seed ? previewImage[seed.id] ?? "/volunteer/banner.jpg" : "/volunteer/banner.jpg");
   const activePreviewSrc = localPreviewUrl ?? savedCover;
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
@@ -66,8 +114,41 @@ export function ActivityEditor({ activity, apiMode = false }: ActivityEditorProp
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
+  function handleStatusTransition(target: "open" | "closed" | "cancelled") {
+    if (!activity) return;
+    setStatusError("");
+    setStatusSuccess("");
+    startStatusTransition(async () => {
+      const res = await changeActivityStatus(
+        activity.id,
+        activity.status,
+        target as ActivityStatus,
+        { error: "", success: "" },
+      );
+      if (res.error) {
+        setStatusError(res.error);
+        return;
+      }
+      setStatusSuccess(res.success);
+      router.refresh();
+    });
+  }
+
+  const transitions = editing && activity ? allowedActivityTransitions(activity.status) : [];
+  const isTerminalStatus =
+    editing && activity && (activity.status === "completed" || activity.status === "cancelled");
+
   const formFields = (
     <>
+      {!editing && template && (
+        <div className="editor-clone-banner" role="status">
+          <Copy size={16} aria-hidden="true" />
+          <span>
+            Đang tái sử dụng mẫu từ <strong>“{template.title}”</strong>. Vui lòng chọn ngày bắt đầu và hạn đăng ký mới.
+          </span>
+        </div>
+      )}
+
       <div className="editor-fields">
         <div>
           <label htmlFor="editor-cover">Ảnh bìa hoạt động</label>
@@ -87,7 +168,7 @@ export function ActivityEditor({ activity, apiMode = false }: ActivityEditorProp
                 <ImagePlus size={20} />
               </span>
               <div>
-                <strong>{fileName || (activity?.coverImageUrl ? "Đã có ảnh bìa riêng" : "Chọn ảnh nền từ máy tính")}</strong>
+                <strong>{fileName || (seed?.coverImageUrl ? "Đã có ảnh bìa riêng" : "Chọn ảnh nền từ máy tính")}</strong>
                 <small>Hỗ trợ JPG, PNG, WebP · Tối đa 3 MB</small>
               </div>
             </div>
@@ -125,7 +206,7 @@ export function ActivityEditor({ activity, apiMode = false }: ActivityEditorProp
             required
             minLength={3}
             maxLength={200}
-            defaultValue={activity?.title}
+            defaultValue={seed?.title}
             onChange={(e) => setPreviewTitle(e.target.value)}
             placeholder="Ví dụ: Chủ nhật xanh tại khuôn viên trường"
           />
@@ -133,16 +214,25 @@ export function ActivityEditor({ activity, apiMode = false }: ActivityEditorProp
         <div className="field-grid">
           <div>
             <label htmlFor="editor-category">Lĩnh vực</label>
-            <select id="editor-category" name="category" required defaultValue={activity?.category ?? ""}>
+            <select id="editor-category" name="category" required defaultValue={seed?.category ?? ""}>
               <option value="" disabled>Chọn lĩnh vực</option>
-              {["Môi trường", "Cộng đồng", "Giáo dục", "Sức khỏe", "Khác"].map(category => (
+              {["Môi trường", "Cộng đồng", "Giáo dục", "Sức khỏe", "Khác"].map((category) => (
                 <option key={category} value={category}>{category}</option>
               ))}
             </select>
           </div>
           <div>
             <label htmlFor="editor-capacity">Số lượng tình nguyện viên</label>
-            <input id="editor-capacity" name="capacity" type="number" min="1" max="10000" required defaultValue={activity?.capacity} placeholder="Ví dụ: 50" />
+            <input
+              id="editor-capacity"
+              name="capacity"
+              type="number"
+              min="1"
+              max="10000"
+              required
+              defaultValue={seed?.capacity}
+              placeholder="Ví dụ: 50"
+            />
           </div>
         </div>
         <div>
@@ -152,35 +242,68 @@ export function ActivityEditor({ activity, apiMode = false }: ActivityEditorProp
             name="description"
             rows={5}
             maxLength={4000}
-            defaultValue={activity?.description}
+            defaultValue={seed?.description}
             onChange={(e) => setPreviewDesc(e.target.value)}
             placeholder="Nêu công việc, đối tượng tham gia và những điều cần chuẩn bị."
           />
         </div>
         <div>
           <label htmlFor="editor-location">Địa điểm tập trung</label>
-          <input id="editor-location" name="location" type="text" required maxLength={300} defaultValue={activity?.location} placeholder="Ví dụ: Cổng chính của trường" />
+          <input
+            id="editor-location"
+            name="location"
+            type="text"
+            required
+            maxLength={300}
+            defaultValue={seed?.location}
+            placeholder="Ví dụ: Cổng chính của trường"
+          />
         </div>
+
+        <input type="hidden" name="endsAt" value={computedEndsAt} />
+
         <div className="field-grid">
           <div>
             <label htmlFor="editor-start">Bắt đầu</label>
-            <input id="editor-start" name="startsAt" type="datetime-local" required defaultValue={activity ? localDateTimeInVietnam(activity.startsAt) : ""} />
+            <input
+              id="editor-start"
+              name="startsAt"
+              type="datetime-local"
+              required
+              value={startsAtValue}
+              onChange={(e) => setStartsAtValue(e.target.value)}
+            />
           </div>
-          <div>
-            <label htmlFor="editor-end">Kết thúc</label>
-            <input id="editor-end" name="endsAt" type="datetime-local" required defaultValue={activity ? localDateTimeInVietnam(activity.endsAt) : ""} />
-          </div>
-        </div>
-        <div className="field-grid">
           <div>
             <label htmlFor="editor-deadline">Hạn đăng ký</label>
-            <input id="editor-deadline" name="registrationDeadline" type="datetime-local" required defaultValue={activity ? localDateTimeInVietnam(activity.registrationDeadline) : ""} />
-          </div>
-          <div>
-            <label htmlFor="editor-hours">Giờ tình nguyện dự kiến</label>
-            <input id="editor-hours" name="expectedHours" type="number" min="0.5" max="999.99" step="0.5" required defaultValue={activity?.expectedHours} placeholder="Ví dụ: 4" />
+            <input
+              id="editor-deadline"
+              name="registrationDeadline"
+              type="datetime-local"
+              required
+              defaultValue={activity ? localDateTimeInVietnam(activity.registrationDeadline) : ""}
+            />
           </div>
         </div>
+        <div>
+          <label htmlFor="editor-hours">Giờ tình nguyện dự kiến</label>
+          <input
+            id="editor-hours"
+            name="expectedHours"
+            type="number"
+            min="0.5"
+            max="999.99"
+            step="0.5"
+            required
+            value={expectedHoursValue}
+            onChange={(e) => setExpectedHoursValue(e.target.value)}
+            placeholder="Ví dụ: 4"
+          />
+          <small className="editor-field-hint">
+            Thời gian kết thúc được tự động ước tính theo số giờ dự kiến; Ban tổ chức sẽ kết thúc &amp; chốt kết quả chính thức tại mục Điểm danh &amp; kết quả.
+          </small>
+        </div>
+
         {!editing && (
           <div>
             <label htmlFor="editor-status">Trạng thái khởi tạo</label>
@@ -220,9 +343,65 @@ export function ActivityEditor({ activity, apiMode = false }: ActivityEditorProp
       <header className="page-heading editor-heading">
         <Link className="text-link editor-back" href="/ban-to-chuc/hoat-dong">← Quay lại danh sách</Link>
         <p className="eyebrow">KHÔNG GIAN BAN TỔ CHỨC {!apiMode && "/ BẢN XEM TRƯỚC"}</p>
-        <h1>{editing ? "Chỉnh sửa hoạt động" : "Tạo hoạt động mới"}</h1>
-        <p>{editing ? `Xem và điều chỉnh thông tin của “${activity?.title}”.` : "Nhập thông tin cho một hoạt động tình nguyện mới."}</p>
+        <h1>{editing ? "Chỉnh sửa hoạt động" : template ? "Tạo hoạt động từ mẫu" : "Tạo hoạt động mới"}</h1>
+        <p>
+          {editing
+            ? `Xem và điều chỉnh thông tin của “${activity?.title}”.`
+            : template
+              ? `Tái sử dụng nội dung từ “${template.title}” cho đợt tổ chức mới.`
+              : "Nhập thông tin cho một hoạt động tình nguyện mới."}
+        </p>
       </header>
+
+      {editing && apiMode && activity && (
+        <section className="panel editor-status-bar" aria-label="Quản lý trạng thái hoạt động">
+          <div className="editor-status-summary">
+            <span className="editor-status-label">Trạng thái hiện tại:</span>
+            <strong className={`editor-status-pill is-${activity.status}`}>
+              {activityStatusLabel(activity.status)}
+            </strong>
+          </div>
+
+          {transitions.length > 0 && (
+            <div className="editor-status-actions">
+              {transitions.map((target) => (
+                <button
+                  key={target}
+                  type="button"
+                  className={
+                    target === "cancelled"
+                      ? "button button-secondary button-sm is-danger"
+                      : "button button-secondary button-sm"
+                  }
+                  disabled={statusPending}
+                  onClick={() => handleStatusTransition(target)}
+                >
+                  {statusPending ? "Đang xử lý…" : transitionButtonLabels[target]}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {isTerminalStatus && (
+            <div className="editor-terminal-note">
+              <p>
+                Hoạt động đã ở trạng thái <strong>{activityStatusLabel(activity.status)}</strong> nên việc sửa ngày tổ chức sẽ không tự mở lại đăng ký. Nếu muốn tổ chức lại cho năm/đợt mới, hãy dùng mẫu này để tạo hoạt động mới.
+              </p>
+              <Link
+                className="button button-primary button-sm"
+                href={`/ban-to-chuc/hoat-dong/tao-moi?clone=${activity.id}`}
+              >
+                <Copy size={14} aria-hidden="true" />
+                Tái sử dụng làm hoạt động mới
+              </Link>
+            </div>
+          )}
+
+          {statusError && <p className="notice" role="alert">{statusError}</p>}
+          {statusSuccess && <p className="form-note" role="status">{statusSuccess}</p>}
+        </section>
+      )}
+
       <div className="editor-grid">
         <section className="panel editor-form" aria-labelledby="editor-form-title">
           <div className="editor-section-heading">
@@ -236,7 +415,7 @@ export function ActivityEditor({ activity, apiMode = false }: ActivityEditorProp
           <div className="editor-preview-image">
             <Image
               src={activePreviewSrc}
-              unoptimized={Boolean(localPreviewUrl || activity?.coverImageUrl)}
+              unoptimized={Boolean(localPreviewUrl || seed?.coverImageUrl)}
               alt="Xem trước ảnh bìa hoạt động"
               width={960}
               height={600}

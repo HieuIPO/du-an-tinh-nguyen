@@ -1,7 +1,24 @@
 import { ActivityEditor } from "@/components/activity-editor";
+import { activityById } from "@/lib/server/activities";
 import { isApiMode, requireRole } from "@/lib/server/session";
 
-export default async function CreateActivityPage() {
+export default async function CreateActivityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ clone?: string }>;
+}) {
   await requireRole("organizer");
-  return <ActivityEditor apiMode={isApiMode()} />;
+  const api = isApiMode();
+  const params = await searchParams;
+  let template = undefined;
+
+  if (api && typeof params.clone === "string" && params.clone.trim()) {
+    try {
+      template = (await activityById(params.clone.trim(), "organizer")) ?? undefined;
+    } catch {
+      template = undefined;
+    }
+  }
+
+  return <ActivityEditor apiMode={api} template={template} />;
 }

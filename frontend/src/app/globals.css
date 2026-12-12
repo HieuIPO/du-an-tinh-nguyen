@@ -1395,3 +1395,36 @@ h2{font-size:20px}
 .editor-upload-info strong{display:block;font-size:13px;color:#0e2138}
 .editor-upload-info small{display:block;font-size:11.5px;color:#5a6b7c}
 .editor-upload-btns{display:flex;align-items:center;gap:6px}
+/* Management Row Actions, Status Controls & Live QR Session */
+.mgmt-row-actions{display:grid;gap:6px}
+.mgmt-row-links{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.mgmt-action-link{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:8px;border:1px solid var(--border);background:white;color:#142238;font:inherit;font-size:12px;font-weight:700;text-decoration:none;cursor:pointer;white-space:nowrap}
+.mgmt-action-link:hover{border-color:#9dc599;background:#f4faf3;color:var(--primary)}
+.mgmt-action-link.is-danger{color:#b42b2b;border-color:#f2c9c9;background:#fff8f8}
+.mgmt-action-link.is-danger:hover{background:#fdeaea;border-color:#e4a1a1}
+.mgmt-cancel-confirm{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mgmt-confirm-btn{padding:4px 9px;border-radius:8px;border:1px solid #c93434;background:#c93434;color:white;font:inherit;font-size:12px;font-weight:750;cursor:pointer}
+.mgmt-abort-btn{padding:4px 9px;border-radius:8px;border:1px solid var(--border);background:white;color:#344457;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.mgmt-row-error{margin:0;font-size:11.5px;color:#b42b2b;font-weight:650}
+.editor-clone-banner{display:flex;align-items:center;gap:9px;background:#eef8ec;border:1px solid #bfe3b8;color:#1c6a2b;border-radius:11px;padding:10px 13px;font-size:13px;margin-bottom:14px}
+.editor-field-hint{display:block;margin-top:5px;font-size:12px;color:#536472;line-height:1.45}
+.editor-status-bar{display:grid;gap:12px;margin-bottom:18px;padding:15px 18px}
+.editor-status-summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.editor-status-label{font-size:13.5px;font-weight:700;color:#344457}
+.editor-status-pill{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;font-size:12.5px;font-weight:750;background:#f0f3f5;color:#344457}
+.editor-status-pill.is-open{background:#e7f6e4;color:#1c6a2b}
+.editor-status-pill.is-closed{background:#ffeed8;color:#b8680a}
+.editor-status-pill.is-cancelled{background:#fdeaea;color:#b42b2b}
+.editor-status-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.editor-status-actions .is-danger{color:#b42b2b;border-color:#f2c9c9;background:#fff8f8}
+.editor-terminal-note{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#f8fbf7;border:1px solid var(--border);border-radius:11px;padding:11px 13px}
+.editor-terminal-note p{margin:0;font-size:13px;color:#344457;max-width:620px}
+.att-qr-empty{display:grid;gap:10px}
+.att-qr-hint{margin:0;font-size:13px;color:#4a5a6a;line-height:1.5}
+.att-qr-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px}
+.att-qr-controls select{width:auto;min-height:34px;height:34px;padding:0 10px;border-radius:9px;font-size:12.5px}
+.att-token-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.att-token-code{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13.5px;letter-spacing:.04em;color:#0e2138;background:#f2f6f2;border:1px solid #d5e2d5;border-radius:6px;padding:2px 7px}
+.att-copy-btn{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:7px;border:1px solid var(--border);background:white;color:#142238;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer}
+.att-copy-btn:hover{background:#f4faf3;border-color:#9dc599;color:var(--primary)}
+.att-empty-row{text-align:center;color:#536472;padding:26px 14px!important;font-size:13.5px}

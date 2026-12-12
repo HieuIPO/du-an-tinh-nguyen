@@ -1,15 +1,36 @@
 import Link from "next/link";
-import { ArrowRight, CalendarDays, ChevronRight, Landmark, UsersRound } from "lucide-react";
+import { CalendarDays, ChevronRight, Landmark, UsersRound } from "lucide-react";
 import type { Activity } from "@/types/domain";
 import { ActivityImage, Category, DateMeta, Status } from "./ui";
+import { ActivityRowActions } from "./activity-row-actions";
 import { dateLabel, participationPercent, timeLabel } from "@/lib/ui-format";
 
 export const formatDate = dateLabel;
 export function StatusBadge({ status }: { status: Activity["status"] }) {
-  return status === "open" ? <Status kind="success">Đang mở đăng ký</Status> : status === "closed" ? <Status kind="warning">Đã đóng đăng ký</Status> : <Status kind="muted">Đã kết thúc</Status>;
+  switch (status) {
+    case "open":
+      return <Status kind="success">Đang mở đăng ký</Status>;
+    case "closed":
+      return <Status kind="warning">Đã đóng đăng ký</Status>;
+    case "draft":
+      return <Status kind="muted">Bản nháp</Status>;
+    case "cancelled":
+      return <Status kind="danger">Đã hủy</Status>;
+    default:
+      return <Status kind="muted">Đã kết thúc</Status>;
+  }
 }
 export function ActivityCard({ activity }: { activity: Activity }) {
-  const statusText = activity.status === "open" ? "Đang mở đăng ký" : activity.status === "closed" ? "Đã đóng đăng ký" : "Đã kết thúc";
+  const statusText =
+    activity.status === "open"
+      ? "Đang mở đăng ký"
+      : activity.status === "closed"
+        ? "Đã đóng đăng ký"
+        : activity.status === "draft"
+          ? "Bản nháp"
+          : activity.status === "cancelled"
+            ? "Đã hủy"
+            : "Đã kết thúc";
   const statusKind = activity.status === "open" ? "open" : activity.status === "closed" ? "closed" : "ended";
   return <article className="activity-card">
     <div className="activity-photo-frame">
@@ -31,11 +52,19 @@ export function ActivityCard({ activity }: { activity: Activity }) {
     </div>
   </article>;
 }
-export function ActivityTable({ items, management = false }: { items: Activity[]; management?: boolean }) {
-  return <div className="table-scroll"><table className="activity-table"><caption className="sr-only">Danh sách hoạt động minh họa của đơn vị</caption><thead><tr><th>Hoạt động</th><th>Ngày tổ chức</th><th>Đã duyệt / Sức chứa</th><th>Trạng thái</th>{management && <th>Thao tác</th>}</tr></thead><tbody>{items.map(a => <tr key={a.id}>
+export function ActivityTable({
+  items,
+  management = false,
+  apiMode = false,
+}: {
+  items: Activity[];
+  management?: boolean;
+  apiMode?: boolean;
+}) {
+  return <div className="table-scroll"><table className="activity-table"><caption className="sr-only">Danh sách hoạt động của đơn vị</caption><thead><tr><th>Hoạt động</th><th>Ngày tổ chức</th><th>Đã duyệt / Sức chứa</th><th>Trạng thái</th>{management && <th>Thao tác</th>}</tr></thead><tbody>{items.map(a => <tr key={a.id}>
     <td><span className="table-activity"><ActivityImage activity={a} sizes="60px" /><span><strong>{a.title}</strong><small>{a.location}</small></span></span></td>
     <td><span className="table-date"><CalendarDays size={16} />{dateLabel(a.startsAt)}<small>{timeLabel(a.startsAt)}–{timeLabel(a.endsAt)}</small></span></td>
     <td><span className="table-capacity"><strong>{a.approvedCount} / {a.capacity}</strong><progress value={participationPercent(a.approvedCount, a.capacity)} max={100} aria-label={`Đã duyệt ${a.approvedCount} trên ${a.capacity}`} /></span></td><td><StatusBadge status={a.status} /></td>
-    {management && <td><Link className="text-link" href={`/ban-to-chuc/hoat-dong/${a.id}/chinh-sua`}>Xem chi tiết <ArrowRight size={15} /></Link></td>}
-  </tr>)}</tbody></table>{items.length === 0 && <div className="empty-state"><h2>Chưa có hoạt động</h2><p>Danh sách của đơn vị đang trống trong bản minh họa.</p></div>}</div>;
+    {management && <td><ActivityRowActions activityId={a.id} status={a.status} apiMode={apiMode} /></td>}
+  </tr>)}</tbody></table>{items.length === 0 && <div className="empty-state"><h2>Chưa có hoạt động</h2><p>Danh sách của đơn vị hiện đang trống.</p></div>}</div>;
 }
