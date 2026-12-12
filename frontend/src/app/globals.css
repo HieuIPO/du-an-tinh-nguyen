@@ -1456,4 +1456,6 @@ h2{font-size:20px}
 .my-page .my-row{border:1.5px solid #d5e3d6;box-shadow:0 6px 18px rgba(14,33,56,.06)}
 .my-page .my-row.is-upcoming{border-color:#82c47e;border-left:4px solid #1f7a35}
 .my-page .history-empty{background:#f8fbf8;border:1.5px dashed #b9d7b6;color:#26394c}
+.my-page .my-row-actions{align-items:flex-start}
+@media (max-width:1023px){.my-page .my-row-actions{align-items:center}}
 @media (max-width:767px){#noi-dung:has(.my-page){margin-top:10px;margin-bottom:14px;padding:16px 14px 20px;border-radius:16px}}
