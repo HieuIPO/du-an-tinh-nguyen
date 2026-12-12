@@ -1,30 +1,21 @@
 import type { Activity, SessionUser } from "@/types/domain";
 import type { Role } from "@/lib/foundation";
 
+/** Chỉ dùng trong preview phát triển; không phải dữ liệu của trường. */
 export const demoUsers: Record<Role, SessionUser> = {
-  student: { id: "demo-student", fullName: "Sinh viên mẫu", role: "student" },
-  organizer: { id: "demo-organizer", fullName: "Ban tổ chức mẫu", role: "organizer", organizationName: "Đội tình nguyện sinh viên" },
+  student: { id: "demo-student", fullName: "Nguyễn Minh Hiếu", role: "student" },
+  organizer: { id: "demo-organizer", fullName: "Nguyễn Minh Tuấn", role: "organizer", organizationName: "Đoàn Trường Đại học Đồng Tháp" },
 };
 export const activities: Activity[] = [
-  {
-    id: "chu-nhat-xanh", title: "Chủ nhật xanh — Cùng làm đẹp khuôn viên", category: "Môi trường",
-    description: "Cùng thu gom rác, phân loại vật liệu và chăm sóc mảng xanh. Mang theo bình nước cá nhân; dụng cụ được chuẩn bị tại điểm tập trung.",
-    organizationName: "Đội tình nguyện sinh viên", location: "Khuôn viên trường, cổng chính",
-    startsAt: "2026-12-13T07:00:00+07:00", endsAt: "2026-12-13T11:00:00+07:00", registrationDeadline: "2026-12-12T17:00:00+07:00",
-    capacity: 60, approvedCount: 38, expectedHours: 4, status: "open",
-  },
-  {
-    id: "hien-mau", title: "Ngày hội hiến máu — Một giọt máu, nhiều hy vọng", category: "Cộng đồng",
-    description: "Hỗ trợ hướng dẫn, tiếp đón và điều phối người tham gia ngày hội. Thông tin trong hoạt động này chỉ phục vụ minh họa giao diện.",
-    organizationName: "Câu lạc bộ vì cộng đồng", location: "Sảnh nhà đa năng",
-    startsAt: "2026-12-17T07:30:00+07:00", endsAt: "2026-12-17T11:30:00+07:00", registrationDeadline: "2026-12-16T17:00:00+07:00",
-    capacity: 40, approvedCount: 25, expectedHours: 4, status: "open",
-  },
-  {
-    id: "tiep-suc", title: "Tiếp sức mùa thi — Đồng hành cùng thí sinh", category: "Giáo dục",
-    description: "Hỗ trợ chỉ đường, cung cấp thông tin và hướng dẫn tại các điểm đón tiếp. Lịch và số liệu đều là dữ liệu mẫu của nhóm.",
-    organizationName: "Đội tình nguyện sinh viên", location: "Điểm hỗ trợ sinh viên",
-    startsAt: "2026-12-20T07:00:00+07:00", endsAt: "2026-12-20T12:00:00+07:00", registrationDeadline: "2026-12-19T17:00:00+07:00",
-    capacity: 30, approvedCount: 30, expectedHours: 5, status: "closed",
-  },
+  { id: "chu-nhat-xanh", title: "Chủ nhật xanh – Vì môi trường xanh", category: "Môi trường",
+    description: "Cùng ra quân dọn vệ sinh, thu gom rác và chăm sóc cây xanh trong khuôn viên trường, góp phần xây dựng môi trường học tập xanh – sạch – đẹp.",
+    organizationName: "Đoàn Trường Đại học Đồng Tháp", location: "Khuôn viên Trường Đại học Đồng Tháp", startsAt: "2026-12-14T07:00:00+07:00", endsAt: "2026-12-14T11:30:00+07:00", registrationDeadline: "2026-12-13T23:59:00+07:00", capacity: 100, approvedCount: 68, expectedHours: 4, status: "open" },
+  { id: "hien-mau", title: "Ngày hội hiến máu nhân đạo", category: "Sức khỏe",
+    description: "Tham gia hỗ trợ ngày hội hiến máu tình nguyện, cùng chung tay mang đến sự sống cho người bệnh và lan tỏa tinh thần nhân ái.",
+    organizationName: "Đoàn Trường Đại học Đồng Tháp", location: "Nhà đa năng – Trường Đại học Đồng Tháp", startsAt: "2026-12-17T07:30:00+07:00", endsAt: "2026-12-17T11:30:00+07:00", registrationDeadline: "2026-12-16T17:00:00+07:00", capacity: 150, approvedCount: 120, expectedHours: 4, status: "open" },
+  { id: "tiep-suc", title: "Tiếp sức mùa thi 2027", category: "Giáo dục",
+    description: "Hỗ trợ thí sinh và người nhà trong kỳ thi, hướng dẫn địa điểm, hỗ trợ thông tin và tiếp nước tại các điểm thi.",
+    organizationName: "Đoàn Trường Đại học Đồng Tháp", location: "Các điểm thi tại TP. Cao Lãnh", startsAt: "2027-01-02T06:30:00+07:00", endsAt: "2027-01-05T16:00:00+07:00", registrationDeadline: "2026-12-30T17:00:00+07:00", capacity: 150, approvedCount: 85, expectedHours: 16, status: "open" },
+  { id: "trong-cay", title: "Trồng cây vì một Việt Nam xanh", category: "Môi trường",
+    description: "Cùng trồng cây và chăm sóc mảng xanh ở địa phương.", organizationName: "Đoàn Trường Đại học Đồng Tháp", location: "Xã Mỹ Trà, TP. Cao Lãnh", startsAt: "2026-11-23T07:00:00+07:00", endsAt: "2026-11-23T11:30:00+07:00", registrationDeadline: "2026-11-22T17:00:00+07:00", capacity: 100, approvedCount: 95, expectedHours: 4, status: "completed" },
 ];

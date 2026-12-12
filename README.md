@@ -1,6 +1,6 @@
 # Website tình nguyện sinh viên — Nhóm 2
 
-Khung dự án để Hiếu làm frontend và Hậu tiếp tục backend. Hiện có frontend chạy với dữ liệu mẫu, hai không gian SV/BTC, bộ layout/component, route và tài liệu hợp đồng. **Chưa có đăng nhập JWT/API/nghiệp vụ thật.**
+Khung dự án để Hiếu làm frontend và Hậu tiếp tục backend. Frontend hiện có giao diện thiết kế lại cho hai không gian Sinh viên/Ban tổ chức, dữ liệu minh họa, điều hướng và các màn biểu mẫu/báo cáo. **Chưa có đăng nhập JWT/API/nghiệp vụ thật; thao tác lưu, duyệt, gửi, điểm danh và xuất dữ liệu chưa hoạt động.**
 
 ## Chạy frontend
 
@@ -28,8 +28,8 @@ backend/
   Infrastructure/  # EF, repository, dịch vụ cài interface
   WebAPI/          # Controller, DI, auth, middleware
 frontend/
-  src/app/         # App Router: auth, SV, BTC, error/loading/404
-  src/components/  # Layout, menu, thẻ hoạt động, bảng, trạng thái
+  src/app/         # App Router: auth, SV, BTC, form tạo/sửa mẫu, error/loading/404
+  src/components/  # Header/sidebar, card hoạt động, bảng, form, màn phụ, trạng thái
   src/data/        # Dữ liệu mẫu, không phải dữ liệu Trường
   src/lib/server/  # Session demo và adapter API server-only
   src/types/       # DTO hợp đồng đề xuất
@@ -61,6 +61,6 @@ npm run build
 
 Mỗi thành viên dùng nhánh riêng theo [hướng dẫn làm việc nhóm](docs/LAM_VIEC_NHOM.md), gửi Pull Request vào `main` để ghép. Frontend checks chạy khi push `main` hoặc khi mở/cập nhật Pull Request vào `main`.
 
-Các nút ghi dữ liệu bị tắt có chủ ý. Các trang module còn lại là khung chờ triển khai; không tính là chức năng hoàn thành. Xem [phạm vi](docs/PHAM_VI_KHUNG.md) và [kiểm chứng](docs/walkthrough.md).
+Các nút ghi dữ liệu bị tắt có chủ ý. Các module đã có giao diện minh họa theo bộ thiết kế chung; không tính là chức năng nghiệp vụ hoàn thành. Ảnh và logo trong `frontend/public/volunteer` được sao chép từ `volunteer_assets` do người dùng cung cấp (ảnh crop từ mockup, không phải ảnh gốc độ phân giải cao). Xem [phạm vi](docs/PHAM_VI_KHUNG.md) và [kiểm chứng](docs/walkthrough.md).
 
 Cấu hình ESLint10 dùng plugin trực tiếp để tránh peer legacy của config tổng hợp; xem [ghi chú tooling](docs/TOOLING.md).

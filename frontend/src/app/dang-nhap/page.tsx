@@ -1,15 +1,131 @@
+import Image from "next/image";
 import Link from "next/link";
+import { Eye, Lock, Mail } from "lucide-react";
 import { enterDemo } from "@/app/actions";
-import { isDemoMode } from "@/lib/server/session";
 import { Brand } from "@/components/brand";
+import { getSession, isDemoMode } from "@/lib/server/session";
 
-export default function Login() {
+function TitleSparkle() {
+  return (
+    <svg className="title-sparkle" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4 9L8 4" stroke="#3aa84b" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M9 12L15 7" stroke="#3aa84b" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M12 16L19 14" stroke="#3aa84b" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export default async function Login() {
   const demo = isDemoMode();
-  return <main className="auth-page"><section className="auth-story"><Brand /><div><p className="eyebrow">TÌNH NGUYỆN SINH VIÊN</p><h2>Cùng tham gia.<br />Cùng tạo thay đổi.</h2><p>Mỗi hoạt động là một cơ hội gặp gỡ, đóng góp và mang điều tốt đẹp đến cộng đồng.</p></div><p className="auth-credit">Một dự án của Nhóm 2</p></section>
-    <section className="auth-form"><span className="pill">Bản khởi tạo giao diện</span><h1>Chào mừng trở lại</h1><p className="muted">Không gian dành cho Sinh viên và Ban tổ chức.</p>
-      <fieldset disabled className="login-fields"><legend className="sr-only">Mẫu biểu đăng nhập, chưa kết nối xác thực thật</legend><label htmlFor="email">Email</label><input id="email" type="email" placeholder="ban@example.test" autoComplete="username" /><label htmlFor="password">Mật khẩu</label><input id="password" type="password" placeholder="Nhập mật khẩu" autoComplete="current-password" /><button className="button button-primary" disabled>Đăng nhập</button></fieldset>
-      <p className="form-note">Biểu mẫu xác thực thật sẽ được nối với backend. Không nhập tài khoản hoặc mật khẩu thật vào bản mẫu.</p>
-      {demo ? <div className="demo-picker"><h2>Xem giao diện với dữ liệu mẫu</h2><p>Chọn không gian để duyệt các trang đã chuẩn bị.</p><form action={enterDemo}><button className="button button-primary" name="role" value="student">Xem giao diện Sinh viên</button><button className="button button-secondary" name="role" value="organizer">Xem giao diện Ban tổ chức</button></form></div> : <p className="notice">Bản xem dữ liệu mẫu chỉ được mở trong môi trường phát triển. Xem README để tiếp tục cấu hình xác thực backend.</p>}
-      <p className="auth-link">Chưa có tài khoản? <Link href="/dang-ky">Xem biểu mẫu đăng ký</Link></p>
-    </section></main>;
+  const user = await getSession();
+
+  return (
+    <main className="auth-shell">
+      <div className="auth-card">
+        <section className="auth-visual" aria-label="Giới thiệu hoạt động tình nguyện">
+          <Brand />
+          <div className="auth-visual-copy">
+            <h2>
+              Chào mừng trở lại! <span aria-hidden="true">👋</span>
+            </h2>
+            <p>Cùng tiếp tục khám phá và tham gia các hoạt động tình nguyện ý nghĩa tại trường.</p>
+            <span className="auth-accent-bar" aria-hidden="true" />
+          </div>
+          <div className="auth-visual-photo">
+            <svg className="auth-photo-curve" viewBox="0 0 480 48" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0 0 H480 V24 C360 52 140 8 0 38 Z" fill="#eef6eb" />
+            </svg>
+            <Image
+              src="/volunteer/banner.jpg"
+              alt="Sinh viên cùng tham gia hoạt động tình nguyện"
+              width={1200}
+              height={800}
+              priority
+              sizes="(max-width: 767px) 100vw, 48vw"
+            />
+          </div>
+        </section>
+
+        <section className="auth-panel" aria-labelledby="login-heading">
+          <div className="auth-panel-head">
+            <h1 id="login-heading">Đăng nhập</h1>
+            <TitleSparkle />
+          </div>
+          <p className="auth-panel-sub">Đăng nhập để quản lý hoạt động và theo dõi hành trình tình nguyện của bạn.</p>
+
+          {user && (
+            <div className="auth-session-banner" role="status">
+              <p>
+                Đang xem với vai trò <strong>{user.role === "student" ? "Sinh viên" : "Ban tổ chức"}</strong> ({user.fullName}).
+              </p>
+              <div className="auth-session-actions">
+                {user.role === "student" ? (
+                  <>
+                    <Link className="button button-primary button-sm" href="/">
+                      Về trang chủ <span aria-hidden="true">→</span>
+                    </Link>
+                    <Link className="button button-secondary button-sm" href="/sinh-vien/hoat-dong">
+                      Khám phá hoạt động
+                    </Link>
+                  </>
+                ) : (
+                  <Link className="button button-primary button-sm" href="/ban-to-chuc/tong-quan">
+                    Tiếp tục vào cổng BTC <span aria-hidden="true">→</span>
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
+
+          <fieldset disabled className="auth-fields">
+            <legend className="sr-only">Biểu mẫu đăng nhập xem trước, chưa kết nối xác thực</legend>
+
+            <div className="auth-field">
+              <label htmlFor="email">Email</label>
+              <div className="auth-input-wrap">
+                <Mail size={16} aria-hidden="true" />
+                <input id="email" type="email" placeholder="Nhập email của bạn" autoComplete="username" />
+              </div>
+            </div>
+
+            <div className="auth-field">
+              <label htmlFor="password">Mật khẩu</label>
+              <div className="auth-input-wrap">
+                <Lock size={16} aria-hidden="true" />
+                <input id="password" type="password" placeholder="Nhập mật khẩu" autoComplete="current-password" />
+                <Eye size={16} className="auth-input-end" aria-hidden="true" />
+              </div>
+            </div>
+
+            <button className="button button-primary full-width auth-submit-btn" type="button" disabled>
+              Đăng nhập
+            </button>
+          </fieldset>
+
+          <p className="auth-switch">
+            Bạn chưa có tài khoản? <Link href="/dang-ky">Đăng ký sinh viên</Link>
+          </p>
+
+          {demo ? (
+            <div className="auth-demo-box">
+              <h2>Khám phá giao diện mẫu</h2>
+              <p>Chọn vai trò để xem hành trình tương ứng với dữ liệu minh họa.</p>
+              <form action={enterDemo} className="auth-demo-actions">
+                <button className="button button-secondary" name="role" value="student">
+                  Xem với vai trò Sinh viên <span aria-hidden="true">→</span>
+                </button>
+                <button className="button button-secondary" name="role" value="organizer">
+                  Xem với vai trò Ban tổ chức <span aria-hidden="true">→</span>
+                </button>
+              </form>
+            </div>
+          ) : (
+            <p className="notice">
+              Giao diện mẫu chỉ mở trong môi trường phát triển. Xem README để biết cách cấu hình xác thực backend.
+            </p>
+          )}
+        </section>
+      </div>
+    </main>
+  );
 }

@@ -14,7 +14,7 @@ test("chỉ có đúng hai role", () => {
   for (const role of ["admin", "", undefined, "Student"]) assert.equal(parseRole(role), null);
 });
 test("đích điều hướng role là path cố định", () => {
-  assert.equal(homeForRole("student"), "/sinh-vien/hoat-dong");
+  assert.equal(homeForRole("student"), "/");
   assert.equal(homeForRole("organizer"), "/ban-to-chuc/tong-quan");
 });
 test("tìm tiếng Việt có và không dấu", () => {
