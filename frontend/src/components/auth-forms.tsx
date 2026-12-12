@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { Eye, GraduationCap, Info, Lock, Mail, User } from "lucide-react";
+import { Eye, EyeOff, GraduationCap, Info, Lock, Mail, User } from "lucide-react";
 import { login, register, renewSession, type FormResult } from "@/app/actions";
 
 const initial: FormResult = { error: "" };
@@ -22,6 +22,7 @@ function Submit({ children, fullWidth = true }: { children: React.ReactNode; ful
 
 export function LoginForm() {
   const [result, action] = useActionState(login, initial);
+  const [showPassword, setShowPassword] = useState(false);
   return (
     <form action={action} className="auth-fields">
       <div className="auth-field">
@@ -36,8 +37,16 @@ export function LoginForm() {
         <label htmlFor="password">Mật khẩu</label>
         <div className="auth-input-wrap">
           <Lock size={16} aria-hidden="true" />
-          <input id="password" name="password" type="password" required placeholder="Nhập mật khẩu" autoComplete="current-password" />
-          <Eye size={16} className="auth-input-end" aria-hidden="true" />
+          <input id="password" name="password" type={showPassword ? "text" : "password"} required placeholder="Nhập mật khẩu" autoComplete="current-password" />
+          <button
+            type="button"
+            className="auth-eye-btn"
+            aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+            aria-pressed={showPassword}
+            onClick={() => setShowPassword((prev) => !prev)}
+          >
+            {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+          </button>
         </div>
       </div>
 
@@ -54,6 +63,7 @@ export function LoginForm() {
 
 export function RegisterForm() {
   const [result, action] = useActionState(register, initial);
+  const [showPassword, setShowPassword] = useState(false);
   return (
     <form action={action} className="auth-fields">
       <div className="auth-field">
@@ -84,8 +94,16 @@ export function RegisterForm() {
         <label htmlFor="register-password">Mật khẩu</label>
         <div className="auth-input-wrap">
           <Lock size={16} aria-hidden="true" />
-          <input id="register-password" name="password" type="password" required minLength={8} autoComplete="new-password" placeholder="Ít nhất 8 ký tự" />
-          <Eye size={16} className="auth-input-end" aria-hidden="true" />
+          <input id="register-password" name="password" type={showPassword ? "text" : "password"} required minLength={8} autoComplete="new-password" placeholder="Ít nhất 8 ký tự" />
+          <button
+            type="button"
+            className="auth-eye-btn"
+            aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+            aria-pressed={showPassword}
+            onClick={() => setShowPassword((prev) => !prev)}
+          >
+            {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+          </button>
         </div>
       </div>
 
