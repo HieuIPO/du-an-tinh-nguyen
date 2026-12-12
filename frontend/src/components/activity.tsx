@@ -3,6 +3,7 @@ import { CalendarDays, ChevronRight, Landmark, UsersRound } from "lucide-react";
 import type { Activity } from "@/types/domain";
 import { ActivityImage, Category, DateMeta, Status } from "./ui";
 import { ActivityRowActions } from "./activity-row-actions";
+import { activitySummary } from "@/lib/activity-description";
 import { dateLabel, participationPercent, timeLabel } from "@/lib/ui-format";
 
 export const formatDate = dateLabel;
@@ -45,7 +46,7 @@ export function ActivityCard({ activity }: { activity: Activity }) {
     <div className="activity-body">
       <h3><Link href={`/sinh-vien/hoat-dong/${activity.id}`}>{activity.title}</Link></h3>
       <p className="activity-organization"><Landmark size={15} aria-hidden="true" /><span>{activity.organizationName}</span></p>
-      <p className="activity-description">{activity.description}</p>
+      <p className="activity-description">{activitySummary(activity.description)}</p>
       <DateMeta activity={activity} />
       <div className="activity-approved"><UsersRound size={17} aria-hidden="true" /><span>Đã duyệt: <strong>{activity.approvedCount} / {activity.capacity} sinh viên</strong></span></div>
       <Link className="button activity-cta" href={`/sinh-vien/hoat-dong/${activity.id}`}>Xem chi tiết <ChevronRight size={17} aria-hidden="true" /></Link>

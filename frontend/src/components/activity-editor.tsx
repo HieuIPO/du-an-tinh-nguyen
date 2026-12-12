@@ -15,6 +15,10 @@ import {
   localDateTimeInVietnam,
   vietnamDateTimeToIso,
 } from "@/lib/activity-input";
+import {
+  parseActivityDescription,
+  serializeActivityDescription,
+} from "@/lib/activity-description";
 import { activityStatusLabel } from "@/lib/activity-status";
 import type { Activity, ActivityStatus } from "@/types/domain";
 
@@ -55,8 +59,25 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
   const [state, action, pending] = useActionState(saveActivity.bind(null, activity?.id ?? null), initial);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const parsedSeed = useMemo(
+    () => parseActivityDescription(seed?.description ?? ""),
+    [seed?.description],
+  );
   const [previewTitle, setPreviewTitle] = useState(seed?.title ?? "");
-  const [previewDesc, setPreviewDesc] = useState(seed?.description ?? "");
+  const [summaryText, setSummaryText] = useState(parsedSeed.summary);
+  const [tasksText, setTasksText] = useState(parsedSeed.tasks.join("\n"));
+  const [benefitsText, setBenefitsText] = useState(parsedSeed.benefits.join("\n"));
+  const [notesText, setNotesText] = useState(parsedSeed.notes.join("\n"));
+  const serializedDescription = useMemo(
+    () =>
+      serializeActivityDescription({
+        summary: summaryText,
+        tasksText,
+        benefitsText,
+        notesText,
+      }),
+    [summaryText, tasksText, benefitsText, notesText],
+  );
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const [fileError, setFileError] = useState<string>("");
@@ -235,18 +256,54 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
             />
           </div>
         </div>
+        <input type="hidden" name="description" value={serializedDescription} />
+
         <div>
-          <label htmlFor="editor-description">Mô tả hoạt động</label>
+          <label htmlFor="editor-summary">Giới thiệu chung</label>
           <textarea
-            id="editor-description"
-            name="description"
-            rows={5}
-            maxLength={4000}
-            defaultValue={seed?.description}
-            onChange={(e) => setPreviewDesc(e.target.value)}
-            placeholder="Nêu công việc, đối tượng tham gia và những điều cần chuẩn bị."
+            id="editor-summary"
+            rows={4}
+            value={summaryText}
+            onChange={(e) => setSummaryText(e.target.value)}
+            placeholder="Nêu mục tiêu, ý nghĩa và bối cảnh tổng quan của hoạt động."
           />
         </div>
+        <div>
+          <label htmlFor="editor-tasks">Nội dung công việc</label>
+          <textarea
+            id="editor-tasks"
+            rows={3}
+            value={tasksText}
+            onChange={(e) => setTasksText(e.target.value)}
+            placeholder={"Mỗi dòng một đầu việc. Ví dụ:\nHướng dẫn và tiếp đón sinh viên\nHỗ trợ điều phối tại khu vực tổ chức"}
+          />
+          <small className="editor-field-hint">Mỗi dòng sẽ hiển thị thành một gạch đầu dòng ở mục Nội dung công việc.</small>
+        </div>
+        <div className="field-grid">
+          <div>
+            <label htmlFor="editor-benefits">Quyền lợi khi tham gia</label>
+            <textarea
+              id="editor-benefits"
+              rows={3}
+              value={benefitsText}
+              onChange={(e) => setBenefitsText(e.target.value)}
+              placeholder={"Mỗi dòng một quyền lợi. Ví dụ:\nGhi nhận giờ tình nguyện\nCấp giấy chứng nhận tham gia"}
+            />
+          </div>
+          <div>
+            <label htmlFor="editor-notes">Lưu ý</label>
+            <textarea
+              id="editor-notes"
+              rows={3}
+              value={notesText}
+              onChange={(e) => setNotesText(e.target.value)}
+              placeholder={"Mỗi dòng một lưu ý. Ví dụ:\nMặc trang phục gọn gàng\nCó mặt trước giờ bắt đầu 15 phút"}
+            />
+          </div>
+        </div>
+        <small className="editor-field-hint" style={{ marginTop: -8 }}>
+          Tổng độ dài mô tả: {serializedDescription.length} / 4000 ký tự. Nếu để trống 3 mục chi tiết, hệ thống giữ nội dung hướng dẫn mặc định.
+        </small>
         <div>
           <label htmlFor="editor-location">Địa điểm tập trung</label>
           <input
@@ -439,7 +496,7 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
           </div>
           <p className="eyebrow">XEM TRƯỚC HOẠT ĐỘNG</p>
           <h2 id="editor-preview-title">{previewTitle.trim() || "Một hoạt động ý nghĩa bắt đầu từ đây."}</h2>
-          <p>{previewDesc.trim() || "Điền thông tin bên trái để hoàn thiện bài đăng hoạt động."}</p>
+          <p>{summaryText.trim() || "Điền thông tin bên trái để hoàn thiện bài đăng hoạt động."}</p>
           <p className="editor-aside-note">Hỗ trợ tải ảnh nền JPG, PNG, WebP (tối đa 3 MB)</p>
         </aside>
       </div>

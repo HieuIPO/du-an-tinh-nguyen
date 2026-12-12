@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { activitySummary } from "@/lib/activity-description";
 import {
   ArrowRight,
   Bell,
@@ -25,7 +26,6 @@ import {
   Phone,
   ScanQrCode,
   ShieldCheck,
-  UserPlus,
   UserRound,
   UsersRound,
 } from "lucide-react";
@@ -157,7 +157,7 @@ function LandingActivityCard({ activity, href }: { activity: Activity; href: str
         <h3>
           <Link href={href}>{activity.title}</Link>
         </h3>
-        <p className="landing-card-desc">{activity.description}</p>
+        <p className="landing-card-desc">{activitySummary(activity.description)}</p>
 
         <div className="landing-card-meta">
           <span>
@@ -301,8 +301,7 @@ export function LandingPage({ activities, user }: { activities: Activity[]; user
             </div>
           ) : (
             <div className="landing-header-actions">
-              <Link className="button button-secondary landing-btn-sm" href="/dang-nhap">Đăng nhập</Link>
-              <Link className="button button-primary landing-btn-sm" href="/dang-ky">Đăng ký sinh viên</Link>
+              <Link className="button button-primary landing-btn-sm" href="/dang-nhap">Đăng nhập</Link>
             </div>
           )}
 
@@ -350,8 +349,7 @@ export function LandingPage({ activities, user }: { activities: Activity[]; user
                 <a href="#loi-ich"><ChartNoAxesColumn size={16} aria-hidden="true" />Lợi ích</a>
                 <a href="#faq"><CircleHelp size={16} aria-hidden="true" />Câu hỏi thường gặp</a>
                 <div className="landing-mobile-actions">
-                  <Link className="button button-secondary full-width" href="/dang-nhap">Đăng nhập</Link>
-                  <Link className="button button-primary full-width" href="/dang-ky">Đăng ký sinh viên</Link>
+                  <Link className="button button-primary full-width" href="/dang-nhap">Đăng nhập</Link>
                 </div>
               </div>
             )}
@@ -425,9 +423,8 @@ export function LandingPage({ activities, user }: { activities: Activity[]; user
                       <Compass size={17} aria-hidden="true" />
                       Khám phá hoạt động
                     </Link>
-                    <Link className="button button-secondary landing-btn-outline landing-cta-pill" href="/dang-ky">
-                      <UserPlus size={17} aria-hidden="true" />
-                      Đăng ký sinh viên
+                    <Link className="button button-secondary landing-btn-outline landing-cta-pill" href="/dang-nhap">
+                      Đăng nhập
                     </Link>
                   </>
                 )}
@@ -741,7 +738,7 @@ export function LandingPage({ activities, user }: { activities: Activity[]; user
               ) : (
                 <>
                   <li><Link href="/dang-nhap">Đăng nhập</Link></li>
-                  <li><Link href="/dang-ky">Đăng ký sinh viên</Link></li>
+                  <li><Link href="/quen-mat-khau">Quên mật khẩu</Link></li>
                 </>
               )}
             </ul>
