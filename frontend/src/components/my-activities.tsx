@@ -123,13 +123,13 @@ export function MyActivities({
           <svg className="personal-banner-swoosh" viewBox="0 0 220 124" preserveAspectRatio="none" aria-hidden="true">
             <defs>
               <linearGradient id="my-banner-fade" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#f4f9f1" />
-                <stop offset="100%" stopColor="#eaf5e5" stopOpacity="0.92" />
+                <stop offset="0%" stopColor="#144a27" />
+                <stop offset="100%" stopColor="#1e6b34" stopOpacity="0.94" />
               </linearGradient>
             </defs>
             <path d="M0 0 H148 C96 34 78 86 112 124 H0 Z" fill="url(#my-banner-fade)" />
-            <path d="M74 124 C56 76 74 28 128 0 H164 C112 30 98 78 122 124 Z" fill="#cde8c5" fillOpacity="0.58" />
-            <path d="M104 124 C92 86 106 44 152 14 C132 52 126 88 142 124 Z" fill="#b4deb0" fillOpacity="0.45" />
+            <path d="M74 124 C56 76 74 28 128 0 H164 C112 30 98 78 122 124 Z" fill="#3fa355" fillOpacity="0.48" />
+            <path d="M104 124 C92 86 106 44 152 14 C132 52 126 88 142 124 Z" fill="#62bd74" fillOpacity="0.34" />
           </svg>
         </div>
       </section>
