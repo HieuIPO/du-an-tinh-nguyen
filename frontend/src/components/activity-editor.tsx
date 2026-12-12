@@ -304,7 +304,7 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
           </small>
         </div>
 
-        {!editing && (
+        {!editing ? (
           <div>
             <label htmlFor="editor-status">Trạng thái khởi tạo</label>
             <select id="editor-status" name="status" defaultValue="open">
@@ -312,6 +312,21 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
               <option value="draft">Lưu nháp</option>
             </select>
           </div>
+        ) : (
+          activity && !isTerminalStatus && (
+            <div>
+              <input type="hidden" name="currentStatus" value={activity.status} />
+              <label htmlFor="editor-status">Trạng thái hoạt động</label>
+              <select id="editor-status" name="status" defaultValue={activity.status}>
+                <option value={activity.status}>{activityStatusLabel(activity.status)}</option>
+                {transitions.map((target) => (
+                  <option key={target} value={target}>
+                    {transitionButtonLabels[target]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )
         )}
       </div>
 

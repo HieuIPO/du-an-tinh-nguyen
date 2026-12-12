@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, Pencil, Trash2 } from "lucide-react";
+import { Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { changeActivityStatus } from "@/app/(portal)/activity-management-actions";
 import { allowedActivityTransitions } from "@/lib/activity-input";
 import type { ActivityStatus } from "@/types/domain";
@@ -18,11 +18,38 @@ export function ActivityRowActions({
   apiMode?: boolean;
 }) {
   const router = useRouter();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
 
   const canCancel = apiMode && allowedActivityTransitions(status).includes("cancelled");
+
+  useEffect(() => {
+    if (!open) return;
+
+    function handleMouseDown(event: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+        setConfirmCancel(false);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        setConfirmCancel(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handleMouseDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleMouseDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
 
   function handleCancel() {
     setError("");
@@ -36,62 +63,98 @@ export function ActivityRowActions({
         return;
       }
       setConfirmCancel(false);
+      setOpen(false);
       router.refresh();
     });
   }
 
   return (
-    <div className="mgmt-row-actions">
-      <div className="mgmt-row-links">
-        <Link className="mgmt-action-link" href={`/ban-to-chuc/hoat-dong/${activityId}/chinh-sua`}>
-          <Pencil size={14} aria-hidden="true" />
-          Sửa
-        </Link>
-        <Link className="mgmt-action-link" href={`/ban-to-chuc/hoat-dong/tao-moi?clone=${activityId}`}>
-          <Copy size={14} aria-hidden="true" />
-          Tái sử dụng
-        </Link>
-        {canCancel && !confirmCancel && (
-          <button
-            type="button"
-            className="mgmt-action-link is-danger"
-            onClick={() => {
-              setError("");
-              setConfirmCancel(true);
-            }}
-            disabled={pending}
-          >
-            <Trash2 size={14} aria-hidden="true" />
-            Hủy
-          </button>
-        )}
-      </div>
+    <div className="mgmt-menu-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className="mgmt-dots-btn"
+        aria-label="Mở menu thao tác"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          setError("");
+          setConfirmCancel(false);
+          setOpen((prev) => !prev);
+        }}
+      >
+        <MoreHorizontal size={18} aria-hidden="true" />
+      </button>
 
-      {canCancel && confirmCancel && (
-        <div className="mgmt-cancel-confirm">
-          <button
-            type="button"
-            className="mgmt-confirm-btn"
-            onClick={handleCancel}
-            disabled={pending}
+      {open && (
+        <div className="mgmt-dropdown" role="menu">
+          <Link
+            className="mgmt-dropdown-item"
+            role="menuitem"
+            href={`/ban-to-chuc/hoat-dong/${activityId}/chinh-sua`}
+            onClick={() => setOpen(false)}
           >
-            {pending ? "Đang hủy…" : "Xác nhận hủy"}
-          </button>
-          <button
-            type="button"
-            className="mgmt-abort-btn"
-            onClick={() => setConfirmCancel(false)}
-            disabled={pending}
+            <Pencil size={14} aria-hidden="true" />
+            Chỉnh sửa
+          </Link>
+          <Link
+            className="mgmt-dropdown-item"
+            role="menuitem"
+            href={`/ban-to-chuc/hoat-dong/tao-moi?clone=${activityId}`}
+            onClick={() => setOpen(false)}
           >
-            Thôi
-          </button>
+            <Copy size={14} aria-hidden="true" />
+            Tái sử dụng
+          </Link>
+
+          {canCancel && (
+            <>
+              <div className="mgmt-dropdown-divider" role="separator" />
+              {!confirmCancel ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mgmt-dropdown-item is-danger"
+                  disabled={pending}
+                  onClick={() => {
+                    setError("");
+                    setConfirmCancel(true);
+                  }}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  Hủy hoạt động
+                </button>
+              ) : (
+                <div className="mgmt-dropdown-confirm">
+                  <span>Xác nhận hủy hoạt động?</span>
+                  <div className="mgmt-cancel-confirm">
+                    <button
+                      type="button"
+                      className="mgmt-confirm-btn"
+                      onClick={handleCancel}
+                      disabled={pending}
+                    >
+                      {pending ? "Đang hủy…" : "Xác nhận hủy"}
+                    </button>
+                    <button
+                      type="button"
+                      className="mgmt-abort-btn"
+                      onClick={() => setConfirmCancel(false)}
+                      disabled={pending}
+                    >
+                      Thôi
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {error && (
+            <p className="mgmt-row-error" role="alert" style={{ padding: "4px 10px 6px" }}>
+              {error}
+            </p>
+          )}
         </div>
-      )}
-
-      {error && (
-        <p className="mgmt-row-error" role="alert">
-          {error}
-        </p>
       )}
     </div>
   );

@@ -395,10 +395,10 @@ export function OrganizerAttendance({
       )}
 
       <div className="att-top-grid">
-        <section className="att-card att-qr-card" aria-label="Phiên điểm danh QR">
+        <section className="att-card att-qr-card" aria-label="Kết thúc hoạt động và Điểm danh QR">
           <div className="att-card-title">
             <QrCode size={18} aria-hidden="true" />
-            <h2>Phiên điểm danh (QR)</h2>
+            <h2>Kết thúc hoạt động &amp; Điểm danh (QR)</h2>
           </div>
 
           {!apiMode ? (
@@ -462,7 +462,7 @@ export function OrganizerAttendance({
                     onClick={() => handleCloseQrSession(activeSession.sessionId)}
                   >
                     <PowerOff size={14} aria-hidden="true" />
-                    Đóng phiên QR
+                    Đóng mã QR
                   </button>
                 </div>
               </div>
@@ -504,7 +504,7 @@ export function OrganizerAttendance({
                   onClick={() => handleCloseQrSession(openSummary.sessionId)}
                 >
                   <PowerOff size={14} aria-hidden="true" />
-                  Đóng phiên QR
+                  Đóng mã QR
                 </button>
               </div>
             </div>
@@ -512,8 +512,8 @@ export function OrganizerAttendance({
             <div className="att-qr-empty">
               <p className="att-qr-hint">
                 {isReadOnly
-                  ? "Hoạt động này đã kết thúc hoặc chưa phát hành nên không thể mở phiên QR."
-                  : "Chưa có phiên điểm danh QR nào đang mở. Mở phiên để sinh mã QR và mã số cho sinh viên điểm danh."}
+                  ? "Hoạt động này đã kết thúc hoặc chưa phát hành nên không thể tạo mã QR."
+                  : "Khi kết thúc buổi hoạt động, bấm nút bên dưới để tạo mã QR kèm mã số cho sinh viên điểm danh."}
               </p>
               {!isReadOnly && (
                 <div className="att-qr-controls">
@@ -535,7 +535,7 @@ export function OrganizerAttendance({
                     onClick={handleOpenQrSession}
                   >
                     <QrCode size={14} aria-hidden="true" />
-                    {pending ? "Đang mở…" : "Mở phiên QR điểm danh"}
+                    {pending ? "Đang tạo mã…" : "Kết thúc hoạt động & Hiện mã QR"}
                   </button>
                 </div>
               )}
@@ -737,7 +737,7 @@ export function OrganizerAttendance({
             onClick={() => setShowFinalizeModal(true)}
           >
             <Lock size={15} aria-hidden="true" />
-            {finalized ? "Đã chốt kết quả" : "Kết thúc & chốt kết quả"}
+            {finalized ? "Đã chốt kết quả" : "Chốt kết quả & ghi nhận giờ"}
           </button>
         </div>
       </div>
