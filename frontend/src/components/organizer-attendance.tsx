@@ -364,7 +364,7 @@ export function OrganizerAttendance({
           <CalendarDays size={28} style={{ color: "var(--primary)" }} aria-hidden="true" />
           <h2 style={{ fontSize: 18, margin: 0 }}>Chưa có hoạt động đang diễn ra</h2>
           <p style={{ margin: 0, color: "var(--text-secondary)", maxWidth: 520 }}>
-            Hiện chưa có hoạt động nào đang diễn ra để điểm danh. Hoạt động sẽ tự động xuất hiện tại đây khi đến giờ bắt đầu.
+            Hiện chưa có hoạt động nào đã duyệt đủ hoặc đang diễn ra để điểm danh. Hoạt động sẽ tự động xuất hiện tại đây khi đã duyệt đủ sinh viên hoặc khi đến giờ bắt đầu.
           </p>
           {completedCount > 0 && !showCompleted && (
             <Link className="button button-secondary button-sm" href="/ban-to-chuc/diem-danh?showCompleted=1">

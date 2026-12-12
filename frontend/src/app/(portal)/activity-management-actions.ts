@@ -6,6 +6,7 @@ import { activityDetailPath } from "@/lib/activity-query";
 import { activityStatusPath, allowedActivityTransitions, parseActivityInput } from "@/lib/activity-input";
 import { BackendError, fetchBackendJson } from "@/lib/server/api-client";
 import { saveCoverImage, validateCoverFile } from "@/lib/server/cover-storage";
+import { saveCancelReason } from "@/lib/server/activity-meta-storage";
 import { getAccessToken, isDemoMode, requireRole } from "@/lib/server/session";
 import { assertRequestOrigin } from "@/lib/server/origin";
 import type { Activity, ActivityStatus } from "@/types/domain";
@@ -61,7 +62,14 @@ export async function saveActivity(id: string | null, _previous: ActivityActionR
         if (!allowedActivityTransitions(currentStatus).includes(status as "open" | "closed" | "cancelled")) {
           return { error: "Không thể chuyển sang trạng thái đã chọn.", success: "" };
         }
+        const cancelReason = String(form.get("cancelReason") ?? "").trim();
+        if (status === "cancelled" && cancelReason.length < 5) {
+          return { error: "Vui lòng nhập lý do hủy hoạt động (ít nhất 5 ký tự).", success: "" };
+        }
         await fetchBackendJson<Activity>(activityStatusPath(id), token, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+        if (status === "cancelled") {
+          await saveCancelReason(id, cancelReason);
+        }
       }
       if (coverFile) {
         const savedCover = await saveCoverImage(id, coverFile);
@@ -74,13 +82,26 @@ export async function saveActivity(id: string | null, _previous: ActivityActionR
   } catch (error) { return fail(error); }
   redirect(`/ban-to-chuc/hoat-dong/${createdId}/chinh-sua`);
 }
-export async function changeActivityStatus(id: string, current: ActivityStatus, target: ActivityStatus, _previous: ActivityActionResult): Promise<ActivityActionResult> {
+export async function changeActivityStatus(
+  id: string,
+  current: ActivityStatus,
+  target: ActivityStatus,
+  _previous: ActivityActionResult,
+  reason = "",
+): Promise<ActivityActionResult> {
   void _previous;
   if (isDemoMode()) return { error: "Bản mẫu không lưu thay đổi.", success: "" };
   const token = await authorizedToken();
   if (!allowedActivityTransitions(current).includes(target as "open" | "closed" | "cancelled")) return { error: "Không thể chuyển trạng thái này.", success: "" };
+  const cleanReason = reason.trim();
+  if (target === "cancelled" && (cleanReason.length < 5 || cleanReason.length > 500)) {
+    return { error: "Vui lòng nhập lý do hủy hoạt động (từ 5 đến 500 ký tự).", success: "" };
+  }
   try {
     await fetchBackendJson<Activity>(activityStatusPath(id), token, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: target }) });
+    if (target === "cancelled") {
+      await saveCancelReason(id, cleanReason);
+    }
     invalidate(); revalidatePath(`/ban-to-chuc/hoat-dong/${id}/chinh-sua`);
     return { error: "", success: "Đã cập nhật trạng thái." };
   } catch (error) { return fail(error); }

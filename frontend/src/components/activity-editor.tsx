@@ -96,6 +96,10 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
   const [statusError, setStatusError] = useState("");
   const [statusSuccess, setStatusSuccess] = useState("");
   const [statusPending, startStatusTransition] = useTransition();
+  const [selectedEditStatus, setSelectedEditStatus] = useState<ActivityStatus>(activity?.status ?? "open");
+  const [formCancelReason, setFormCancelReason] = useState("");
+  const [showBarCancelBox, setShowBarCancelBox] = useState(false);
+  const [barCancelReason, setBarCancelReason] = useState("");
 
   useEffect(() => {
     return () => {
@@ -137,6 +141,16 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
 
   function handleStatusTransition(target: "open" | "closed" | "cancelled") {
     if (!activity) return;
+    if (target === "cancelled" && !showBarCancelBox) {
+      setStatusError("");
+      setStatusSuccess("");
+      setShowBarCancelBox(true);
+      return;
+    }
+    if (target === "cancelled" && barCancelReason.trim().length < 5) {
+      setStatusError("Vui lòng nhập lý do hủy hoạt động (ít nhất 5 ký tự).");
+      return;
+    }
     setStatusError("");
     setStatusSuccess("");
     startStatusTransition(async () => {
@@ -145,11 +159,14 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
         activity.status,
         target as ActivityStatus,
         { error: "", success: "" },
+        target === "cancelled" ? barCancelReason.trim() : "",
       );
       if (res.error) {
         setStatusError(res.error);
         return;
       }
+      setShowBarCancelBox(false);
+      setBarCancelReason("");
       setStatusSuccess(res.success);
       router.refresh();
     });
@@ -371,17 +388,40 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
           </div>
         ) : (
           activity && !isTerminalStatus && (
-            <div>
+            <div style={{ display: "grid", gap: 10 }}>
               <input type="hidden" name="currentStatus" value={activity.status} />
-              <label htmlFor="editor-status">Trạng thái hoạt động</label>
-              <select id="editor-status" name="status" defaultValue={activity.status}>
-                <option value={activity.status}>{activityStatusLabel(activity.status)}</option>
-                {transitions.map((target) => (
-                  <option key={target} value={target}>
-                    {transitionButtonLabels[target]}
-                  </option>
-                ))}
-              </select>
+              <div>
+                <label htmlFor="editor-status">Trạng thái hoạt động</label>
+                <select
+                  id="editor-status"
+                  name="status"
+                  value={selectedEditStatus}
+                  onChange={(e) => setSelectedEditStatus(e.target.value as ActivityStatus)}
+                >
+                  <option value={activity.status}>{activityStatusLabel(activity.status)}</option>
+                  {transitions.map((target) => (
+                    <option key={target} value={target}>
+                      {transitionButtonLabels[target]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {selectedEditStatus === "cancelled" && (
+                <div>
+                  <label htmlFor="editor-cancel-reason">Lý do hủy hoạt động</label>
+                  <textarea
+                    id="editor-cancel-reason"
+                    name="cancelReason"
+                    rows={2}
+                    required
+                    minLength={5}
+                    maxLength={500}
+                    value={formCancelReason}
+                    onChange={(e) => setFormCancelReason(e.target.value)}
+                    placeholder="Ví dụ: Hoãn do thời tiết mưa bão hoặc thay đổi kế hoạch đơn vị..."
+                  />
+                </div>
+              )}
             </div>
           )
         )}
@@ -454,10 +494,50 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
             </div>
           )}
 
+          {showBarCancelBox && (
+            <div className="editor-bar-cancel">
+              <label htmlFor="bar-cancel-reason">Lý do hủy hoạt động</label>
+              <textarea
+                id="bar-cancel-reason"
+                rows={2}
+                maxLength={500}
+                value={barCancelReason}
+                onChange={(e) => setBarCancelReason(e.target.value)}
+                placeholder="Nhập lý do hủy (ít nhất 5 ký tự)..."
+              />
+              <div className="editor-status-actions">
+                <button
+                  type="button"
+                  className="button button-primary button-sm"
+                  style={{ background: "#c93434", borderColor: "#c93434" }}
+                  disabled={statusPending}
+                  onClick={() => handleStatusTransition("cancelled")}
+                >
+                  {statusPending ? "Đang hủy…" : "Xác nhận hủy"}
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary button-sm"
+                  disabled={statusPending}
+                  onClick={() => {
+                    setShowBarCancelBox(false);
+                    setStatusError("");
+                  }}
+                >
+                  Đóng
+                </button>
+              </div>
+            </div>
+          )}
+
           {isTerminalStatus && (
             <div className="editor-terminal-note">
               <p>
-                Hoạt động đã ở trạng thái <strong>{activityStatusLabel(activity.status)}</strong> nên việc sửa ngày tổ chức sẽ không tự mở lại đăng ký. Nếu muốn tổ chức lại cho năm/đợt mới, hãy dùng mẫu này để tạo hoạt động mới.
+                Hoạt động đã ở trạng thái <strong>{activityStatusLabel(activity.status)}</strong>
+                {activity.status === "cancelled" && activity.cancelReason
+                  ? ` (Lý do: ${activity.cancelReason})`
+                  : ""}
+                {" "}nên việc sửa ngày tổ chức sẽ không tự mở lại đăng ký. Nếu muốn tổ chức lại cho năm/đợt mới, hãy dùng mẫu này để tạo hoạt động mới.
               </p>
               <Link
                 className="button button-primary button-sm"

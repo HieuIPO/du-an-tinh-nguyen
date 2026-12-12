@@ -1,5 +1,5 @@
 import { OrganizerAttendance } from "@/components/organizer-attendance";
-import { filterAttendanceEligibleActivities } from "@/lib/attendance-rules";
+import { filterAttendanceReadyActivities } from "@/lib/organizer-pipeline";
 import { loadOrganizerAttendanceWorkspace } from "@/lib/server/attendance";
 import { isApiMode, requireRole } from "@/lib/server/session";
 
@@ -26,7 +26,7 @@ export default async function OrganizerAttendancePage({
   const completedCount = workspace.activityOptions.filter(
     (item) => item.status === "completed",
   ).length;
-  const eligibleOptions = filterAttendanceEligibleActivities(
+  const eligibleOptions = filterAttendanceReadyActivities(
     workspace.activityOptions,
     workspace.serverNowMs,
     showCompleted,

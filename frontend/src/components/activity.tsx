@@ -65,7 +65,7 @@ export function ActivityTable({
   return <div className="table-scroll"><table className="activity-table"><caption className="sr-only">Danh sách hoạt động của đơn vị</caption><thead><tr><th>Hoạt động</th><th>Ngày tổ chức</th><th>Đã duyệt / Sức chứa</th><th>Trạng thái</th>{management && <th>Thao tác</th>}</tr></thead><tbody>{items.map(a => <tr key={a.id}>
     <td><span className="table-activity"><ActivityImage activity={a} sizes="60px" /><span><strong>{a.title}</strong><small>{a.location}</small></span></span></td>
     <td><span className="table-date"><CalendarDays size={16} />{dateLabel(a.startsAt)}<small>{timeLabel(a.startsAt)}–{timeLabel(a.endsAt)}</small></span></td>
-    <td><span className="table-capacity"><strong>{a.approvedCount} / {a.capacity}</strong><progress value={participationPercent(a.approvedCount, a.capacity)} max={100} aria-label={`Đã duyệt ${a.approvedCount} trên ${a.capacity}`} /></span></td><td><StatusBadge status={a.status} /></td>
+    <td><span className="table-capacity"><strong>{a.approvedCount} / {a.capacity}</strong><progress value={participationPercent(a.approvedCount, a.capacity)} max={100} aria-label={`Đã duyệt ${a.approvedCount} trên ${a.capacity}`} /></span></td><td><div className="table-status-cell"><StatusBadge status={a.status} />{a.status === "cancelled" && a.cancelReason && <small className="table-cancel-reason">Lý do: {a.cancelReason}</small>}</div></td>
     {management && <td><ActivityRowActions activityId={a.id} status={a.status} apiMode={apiMode} /></td>}
   </tr>)}</tbody></table>{items.length === 0 && <div className="empty-state"><h2>Chưa có hoạt động</h2><p>Danh sách của đơn vị hiện đang trống.</p></div>}</div>;
 }

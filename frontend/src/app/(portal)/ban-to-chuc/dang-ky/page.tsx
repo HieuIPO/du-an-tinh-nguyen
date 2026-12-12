@@ -1,4 +1,5 @@
 import { Approvals } from "@/components/approvals";
+import { filterApprovalEligibleActivities } from "@/lib/organizer-pipeline";
 import { listActivities } from "@/lib/server/activities";
 import { fetchBackendJson } from "@/lib/server/api-client";
 import { getAccessToken, isApiMode, requireRole } from "@/lib/server/session";
@@ -17,14 +18,21 @@ export default async function ReviewRegistrations({
   const status = typeof params.status === "string" ? params.status : "pending";
 
   if (!api) {
-    return <Approvals search={search} status={status} id={typeof params.activity === "string" ? params.activity : undefined} />;
+    return (
+      <Approvals
+        search={search}
+        status={status}
+        id={typeof params.activity === "string" ? params.activity : undefined}
+      />
+    );
   }
 
-  const activitiesResult = await listActivities("organizer", { page: 1, pageSize: 20 });
+  const activitiesResult = await listActivities("organizer", { page: 1, pageSize: 50 });
+  const eligibleActivities = filterApprovalEligibleActivities(activitiesResult.items);
   const selectedId =
-    typeof params.activity === "string" && activitiesResult.items.some((a) => a.id === params.activity)
+    typeof params.activity === "string" && eligibleActivities.some((a) => a.id === params.activity)
       ? params.activity
-      : activitiesResult.items[0]?.id ?? "";
+      : eligibleActivities[0]?.id ?? "";
 
   const registrations = selectedId
     ? await fetchBackendJson<Registration[]>(registrationListPath(selectedId), (await getAccessToken()) ?? "")
@@ -32,12 +40,14 @@ export default async function ReviewRegistrations({
 
   return (
     <Approvals
+      key={selectedId || "empty"}
       search={search}
       status={status}
       id={selectedId}
       apiMode
-      apiActivities={activitiesResult.items}
+      apiActivities={eligibleActivities}
       apiRegistrations={registrations}
+      serverNowMs={Date.now()}
     />
   );
 }

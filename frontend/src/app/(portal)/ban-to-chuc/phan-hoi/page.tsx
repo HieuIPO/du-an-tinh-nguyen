@@ -1,4 +1,5 @@
 import { OrganizerFeedback } from "@/components/organizer-feedback";
+import { filterFeedbackEligibleActivities } from "@/lib/organizer-pipeline";
 import { parseActivitySearchParam, parsePageParam } from "@/lib/report-contract";
 import { getOrganizerFeedbackView } from "@/lib/server/report-service";
 import { isApiMode, requireRole } from "@/lib/server/session";
@@ -21,23 +22,45 @@ export default async function OrganizerFeedbackPage({
   }
 
   const params = await searchParams;
-  const selected = typeof params.activity === "string" && params.activity.trim() ? params.activity.trim() : undefined;
-  const view = await getOrganizerFeedbackView({
-    selectedActivityId: selected,
+  const requested = typeof params.activity === "string" && params.activity.trim() ? params.activity.trim() : undefined;
+  let view = await getOrganizerFeedbackView({
+    selectedActivityId: requested,
     page: parsePageParam(params.page),
     activityPage: parsePageParam(params.activityPage),
     activitySearch: parseActivitySearchParam(params.activitySearch),
   });
 
-  const feedbackItems = (view.feedbacks?.items ?? []).map((f) => ({
-    name: f.studentName,
-    code: f.studentId.slice(0, 8),
-    rating: f.rating,
-    comment: f.comment,
-    date: `${dateLabel(f.createdAt)} ${timeLabel(f.createdAt)}`,
-  }));
+  const eligibleOptions = filterFeedbackEligibleActivities(view.selectorOptions, Date.now());
+  const selectedInEligible = Boolean(
+    view.selectedActivity && eligibleOptions.some((a) => a.id === view.selectedActivity?.id),
+  );
 
-  const total = view.feedbacks?.totalCount ?? 0;
+  if (!selectedInEligible && eligibleOptions.length > 0) {
+    view = await getOrganizerFeedbackView({
+      selectedActivityId: eligibleOptions[0].id,
+      page: 1,
+      activityPage: parsePageParam(params.activityPage),
+      activitySearch: parseActivitySearchParam(params.activitySearch),
+    });
+  }
+
+  const activeSelection = selectedInEligible
+    ? view.selectedActivity
+    : eligibleOptions.length > 0
+      ? view.selectedActivity
+      : null;
+
+  const feedbackItems = activeSelection
+    ? (view.feedbacks?.items ?? []).map((f) => ({
+        name: f.studentName,
+        code: f.studentId.slice(0, 8),
+        rating: f.rating,
+        comment: f.comment,
+        date: `${dateLabel(f.createdAt)} ${timeLabel(f.createdAt)}`,
+      }))
+    : [];
+
+  const total = activeSelection ? (view.feedbacks?.totalCount ?? 0) : 0;
   const avgVal =
     feedbackItems.length > 0
       ? (feedbackItems.reduce((s, f) => s + f.rating, 0) / feedbackItems.length).toFixed(1).replace(".", ",")
@@ -45,9 +68,10 @@ export default async function OrganizerFeedbackPage({
 
   return (
     <OrganizerFeedback
+      key={activeSelection?.id ?? "empty"}
       apiMode
-      apiActivities={view.selectorOptions}
-      apiSelectedId={view.selectedActivity?.id}
+      apiActivities={eligibleOptions}
+      apiSelectedId={activeSelection?.id ?? ""}
       apiFeedback={{
         total,
         avg: `${avgVal} / 5`,

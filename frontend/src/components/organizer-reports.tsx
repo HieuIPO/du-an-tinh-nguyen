@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CalendarDays,
@@ -65,11 +66,43 @@ export function OrganizerReports({
   apiStats?: { approved: number; attended: number; totalHours: number };
   apiRows?: ReportRow[];
 }) {
-  const activityPool = apiMode && apiActivities?.length ? apiActivities : activities;
-  const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0].id);
+  const router = useRouter();
+  const activityPool = apiMode ? (apiActivities ?? []) : activities;
+  const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0]?.id || "");
   const [exportState, setExportState] = useState<"idle" | "exporting" | "success" | "error">("idle");
   const [pageSize, setPageSize] = useState("10");
   const [currentPage, setCurrentPage] = useState(1);
+
+  if (apiMode && activityPool.length === 0) {
+    return (
+      <div className="rep-page">
+        <div className="rep-head">
+          <div>
+            <p className="rep-eyebrow">BAN TỔ CHỨC</p>
+            <div className="rep-title-row">
+              <Link href="/ban-to-chuc/tong-quan" className="rep-mobile-back" aria-label="Quay lại Tổng quan">
+                <ArrowLeft size={20} aria-hidden="true" />
+              </Link>
+              <h1>Báo cáo &amp; Excel</h1>
+              <TitleSparkle />
+            </div>
+            <span className="rep-accent-bar" aria-hidden="true" />
+            <p>Xem kết quả tổng hợp và xuất file Excel của các hoạt động đã điểm danh xong.</p>
+          </div>
+        </div>
+        <section className="panel" style={{ padding: "28px 24px", textAlign: "center", display: "grid", gap: 10, justifyItems: "center" }}>
+          <FileSpreadsheet size={28} style={{ color: "var(--primary)" }} aria-hidden="true" />
+          <h2 style={{ fontSize: 18, margin: 0 }}>Chưa có hoạt động đã chốt điểm danh</h2>
+          <p style={{ margin: 0, color: "var(--text-secondary)", maxWidth: 520 }}>
+            Chỉ những hoạt động đã hoàn tất điểm danh và chốt kết quả mới xuất hiện tại mục Báo cáo &amp; Excel.
+          </p>
+          <Link className="button button-primary button-sm" href="/ban-to-chuc/diem-danh">
+            Đi tới Điểm danh &amp; kết quả
+          </Link>
+        </section>
+      </div>
+    );
+  }
 
   const stats = apiMode && apiStats ? apiStats : (reportStats[activityId] ?? { approved: 68, attended: 56, totalHours: 224 });
   const visibleRows = apiMode && apiRows ? apiRows : reportRows;
@@ -115,7 +148,17 @@ export function OrganizerReports({
         <span className="rep-selector-label">Chọn hoạt động</span>
         <div className="rep-select-box">
           <CalendarDays size={16} aria-hidden="true" />
-          <select aria-label="Chọn hoạt động" value={activityId} onChange={(e) => setActivityId(e.target.value)}>
+          <select
+            aria-label="Chọn hoạt động"
+            value={activityId}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setActivityId(nextId);
+              if (apiMode) {
+                router.push(`/ban-to-chuc/bao-cao?activity=${nextId}`);
+              }
+            }}
+          >
             {activityPool.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.title}

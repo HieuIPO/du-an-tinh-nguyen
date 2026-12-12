@@ -21,6 +21,7 @@ export function ActivityRowActions({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
 
@@ -52,17 +53,26 @@ export function ActivityRowActions({
   }, [open]);
 
   function handleCancel() {
+    const clean = cancelReason.trim();
+    if (clean.length < 5) {
+      setError("Nhập lý do hủy ít nhất 5 ký tự.");
+      return;
+    }
     setError("");
     startTransition(async () => {
-      const res = await changeActivityStatus(activityId, status, "cancelled", {
-        error: "",
-        success: "",
-      });
+      const res = await changeActivityStatus(
+        activityId,
+        status,
+        "cancelled",
+        { error: "", success: "" },
+        clean,
+      );
       if (res.error) {
         setError(res.error);
         return;
       }
       setConfirmCancel(false);
+      setCancelReason("");
       setOpen(false);
       router.refresh();
     });
@@ -125,7 +135,15 @@ export function ActivityRowActions({
                 </button>
               ) : (
                 <div className="mgmt-dropdown-confirm">
-                  <span>Xác nhận hủy hoạt động?</span>
+                  <label htmlFor={`cancel-reason-${activityId}`}>Lý do hủy hoạt động</label>
+                  <textarea
+                    id={`cancel-reason-${activityId}`}
+                    rows={2}
+                    maxLength={500}
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    placeholder="Ví dụ: Hoãn do thời tiết mưa bão..."
+                  />
                   <div className="mgmt-cancel-confirm">
                     <button
                       type="button"
@@ -138,7 +156,10 @@ export function ActivityRowActions({
                     <button
                       type="button"
                       className="mgmt-abort-btn"
-                      onClick={() => setConfirmCancel(false)}
+                      onClick={() => {
+                        setConfirmCancel(false);
+                        setError("");
+                      }}
                       disabled={pending}
                     >
                       Thôi

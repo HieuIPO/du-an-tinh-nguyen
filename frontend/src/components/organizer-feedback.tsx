@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CalendarDays,
@@ -142,10 +143,37 @@ export function OrganizerFeedback({
   apiSelectedId?: string;
   apiFeedback?: { total: number; avg: string; items: FeedbackItem[] };
 }) {
-  const activityPool = apiMode && apiActivities?.length ? apiActivities : activities;
-  const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0].id);
+  const router = useRouter();
+  const activityPool = apiMode ? (apiActivities ?? []) : activities;
+  const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0]?.id || "");
   const [pageSize, setPageSize] = useState("10");
   const [currentPage, setCurrentPage] = useState(1);
+
+  if (apiMode && activityPool.length === 0) {
+    return (
+      <div className="fb-page">
+        <header className="fb-head">
+          <p className="fb-eyebrow">BAN TỔ CHỨC</p>
+          <div className="fb-title-row">
+            <Link href="/ban-to-chuc/tong-quan" className="fb-mobile-back" aria-label="Quay lại Tổng quan">
+              <ArrowLeft size={20} aria-hidden="true" />
+            </Link>
+            <h1>Phản hồi</h1>
+            <TitleSparkle />
+          </div>
+          <span className="fb-accent-bar" aria-hidden="true" />
+          <p>Xem đánh giá và góp ý của sinh viên về các hoạt động đã diễn ra.</p>
+        </header>
+        <section className="panel" style={{ padding: "28px 24px", textAlign: "center", display: "grid", gap: 10, justifyItems: "center" }}>
+          <MessageSquareText size={28} style={{ color: "var(--primary)" }} aria-hidden="true" />
+          <h2 style={{ fontSize: 18, margin: 0 }}>Chưa có hoạt động đã diễn ra</h2>
+          <p style={{ margin: 0, color: "var(--text-secondary)", maxWidth: 520 }}>
+            Phản hồi của sinh viên chỉ hiển thị cho các hoạt động đã diễn ra hoặc đã hoàn thành.
+          </p>
+        </section>
+      </div>
+    );
+  }
 
   const data = apiMode && apiFeedback
     ? apiFeedback
@@ -175,8 +203,12 @@ export function OrganizerFeedback({
               id="fb-activity-select"
               value={activityId}
               onChange={(e) => {
-                setActivityId(e.target.value);
+                const nextId = e.target.value;
+                setActivityId(nextId);
                 setCurrentPage(1);
+                if (apiMode) {
+                  router.push(`/ban-to-chuc/phan-hoi?activity=${nextId}`);
+                }
               }}
             >
               {activityPool.map((a) => (
