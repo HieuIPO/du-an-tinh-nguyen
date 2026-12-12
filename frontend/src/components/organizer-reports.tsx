@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { activities } from "@/data/mock";
+import type { Activity } from "@/types/domain";
 
 type ReportRow = {
   name: string;
@@ -51,13 +52,27 @@ function TitleSparkle() {
   );
 }
 
-export function OrganizerReports() {
-  const [activityId, setActivityId] = useState(activities[0].id);
+export function OrganizerReports({
+  apiMode = false,
+  apiActivities,
+  apiSelectedId,
+  apiStats,
+  apiRows,
+}: {
+  apiMode?: boolean;
+  apiActivities?: Activity[];
+  apiSelectedId?: string;
+  apiStats?: { approved: number; attended: number; totalHours: number };
+  apiRows?: ReportRow[];
+}) {
+  const activityPool = apiMode && apiActivities?.length ? apiActivities : activities;
+  const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0].id);
   const [exportState, setExportState] = useState<"idle" | "exporting" | "success" | "error">("idle");
   const [pageSize, setPageSize] = useState("10");
   const [currentPage, setCurrentPage] = useState(1);
 
-  const stats = reportStats[activityId] ?? { approved: 68, attended: 56, totalHours: 224 };
+  const stats = apiMode && apiStats ? apiStats : (reportStats[activityId] ?? { approved: 68, attended: 56, totalHours: 224 });
+  const visibleRows = apiMode && apiRows ? apiRows : reportRows;
 
   return (
     <div className="rep-page">
@@ -101,7 +116,7 @@ export function OrganizerReports() {
         <div className="rep-select-box">
           <CalendarDays size={16} aria-hidden="true" />
           <select aria-label="Chọn hoạt động" value={activityId} onChange={(e) => setActivityId(e.target.value)}>
-            {activities.map((a) => (
+            {activityPool.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.title}
               </option>
@@ -145,14 +160,24 @@ export function OrganizerReports() {
       <div className="rep-export-bar">
         <h2>Kết quả tham gia ({stats.approved})</h2>
         <div className="rep-export-actions">
-          <button
-            type="button"
-            className="button button-primary rep-export-btn"
-            onClick={() => setExportState("success")}
-          >
-            <FileSpreadsheet size={16} aria-hidden="true" />
-            Xuất Excel
-          </button>
+          {apiMode ? (
+            <a
+              className="button button-primary rep-export-btn"
+              href={`/ban-to-chuc/bao-cao/export?activityId=${encodeURIComponent(activityId)}`}
+            >
+              <FileSpreadsheet size={16} aria-hidden="true" />
+              Xuất Excel
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="button button-primary rep-export-btn"
+              onClick={() => setExportState("success")}
+            >
+              <FileSpreadsheet size={16} aria-hidden="true" />
+              Xuất Excel
+            </button>
+          )}
           <button
             type="button"
             className={`rep-state-chip is-loading${exportState === "exporting" ? " is-active" : ""}`}
@@ -188,7 +213,7 @@ export function OrganizerReports() {
               </tr>
             </thead>
             <tbody>
-              {reportRows.map((r) => (
+              {visibleRows.map((r) => (
                 <tr key={r.code}>
                   <td className="rep-col-check">
                     <input type="checkbox" aria-label={`Chọn ${r.name}`} />
@@ -237,7 +262,7 @@ export function OrganizerReports() {
       </section>
 
       <div className="rep-mobile-list">
-        {reportRows.slice(0, 2).map((r) => (
+        {visibleRows.slice(0, 2).map((r) => (
           <article key={r.code} className="rep-mobile-card">
             <div className="rep-mobile-left">
               <span className="rep-avatar" aria-hidden="true">

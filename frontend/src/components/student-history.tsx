@@ -14,6 +14,8 @@ import {
   Search,
 } from "lucide-react";
 import { matchesText } from "@/lib/foundation";
+import type { HistorySummary } from "@/types/domain";
+import { dateLabel, timeLabel } from "@/lib/ui-format";
 
 type HistoryTab = "completed" | "active" | "cancelled";
 
@@ -109,13 +111,45 @@ function TitleSparkle() {
   );
 }
 
-export function StudentHistory() {
+export function StudentHistory({
+  apiMode = false,
+  apiSummary,
+}: {
+  apiMode?: boolean;
+  apiSummary?: HistorySummary;
+}) {
   const [activeTab, setActiveTab] = useState<HistoryTab>("completed");
   const [query, setQuery] = useState("");
   const [timeFilter, setTimeFilter] = useState<"all" | "2026" | "2025">("all");
   const [resultFilter, setResultFilter] = useState<"all" | "confirmed" | "pending">("all");
 
-  const filtered = historyItems.filter((item) => {
+  const sourceItems: HistoryItem[] = apiMode && apiSummary
+    ? apiSummary.items.map((item) => ({
+        id: item.activityId,
+        tab: item.attendanceStatus === "present" ? "completed" : item.attendanceStatus === "absent" ? "cancelled" : "active",
+        title: item.activityTitle,
+        image: "/volunteer/banner.jpg",
+        dateLabel: dateLabel(item.startsAt),
+        timeRange: `${timeLabel(item.startsAt)} – ${timeLabel(item.endsAt)}`,
+        year: new Date(item.startsAt).getFullYear() === 2025 ? "2025" : "2026",
+        resultLabel: item.attendanceStatus === "present" ? "Hoàn thành" : item.attendanceStatus === "absent" ? "Vắng mặt" : "Đang tham gia",
+        expectedHours: item.recordedHours,
+        confirmedHours: item.attendanceStatus === "present" ? item.recordedHours : null,
+      }))
+    : historyItems;
+
+  const tabsToRender = apiMode
+    ? [
+        { id: "completed" as const, label: "Đã hoàn thành", count: sourceItems.filter((i) => i.tab === "completed").length },
+        { id: "active" as const, label: "Đang tham gia", count: sourceItems.filter((i) => i.tab === "active").length },
+        { id: "cancelled" as const, label: "Vắng mặt", count: sourceItems.filter((i) => i.tab === "cancelled").length },
+      ]
+    : historyTabs;
+
+  const totalConfirmed = apiMode && apiSummary ? apiSummary.totalConfirmedHours : 36;
+  const completedCount = apiMode && apiSummary ? apiSummary.completedActivitiesCount : 3;
+
+  const filtered = sourceItems.filter((item) => {
     if (item.tab !== activeTab) return false;
     if (query.trim() && !matchesText(item.title, query)) return false;
     if (timeFilter !== "all" && item.year !== timeFilter) return false;
@@ -144,7 +178,7 @@ export function StudentHistory() {
           </div>
           <div>
             <span>Tổng số giờ đã xác nhận</span>
-            <strong>36 giờ</strong>
+            <strong>{totalConfirmed} giờ</strong>
           </div>
         </article>
 
@@ -154,13 +188,13 @@ export function StudentHistory() {
           </div>
           <div>
             <span>Hoạt động đã hoàn thành</span>
-            <strong>3 hoạt động</strong>
+            <strong>{completedCount} hoạt động</strong>
           </div>
         </article>
       </section>
 
       <div className="history-tabs" role="tablist" aria-label="Trạng thái lịch sử">
-        {historyTabs.map((tab) => {
+        {tabsToRender.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
             <button

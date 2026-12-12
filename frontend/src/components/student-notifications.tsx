@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
+import { markAllNoticesRead, markNoticeRead } from "@/app/(portal)/notification-actions";
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,7 +18,7 @@ import { matchesText } from "@/lib/foundation";
 type NotifType = "approval" | "reminder" | "result";
 type NotifGroup = "Hôm nay" | "Hôm qua" | "Trước đó";
 
-type NotificationItem = {
+export type NotificationItem = {
   id: string;
   group: NotifGroup;
   type: NotifType;
@@ -89,11 +90,18 @@ function NotifIcon({ type }: { type: NotifType }) {
   return <CheckCircle2 size={18} aria-hidden="true" />;
 }
 
-export function StudentNotifications() {
-  const [items, setItems] = useState<NotificationItem[]>(initialNotifications);
+export function StudentNotifications({
+  apiMode = false,
+  apiItems,
+}: {
+  apiMode?: boolean;
+  apiItems?: NotificationItem[];
+}) {
+  const [items, setItems] = useState<NotificationItem[]>(apiMode && apiItems ? apiItems : initialNotifications);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | NotifType>("all");
   const [readTab, setReadTab] = useState<"all" | "unread" | "read">("all");
+  const [, startTransition] = useTransition();
 
   const unreadCount = items.filter((i) => !i.read).length;
 
@@ -107,10 +115,20 @@ export function StudentNotifications() {
 
   function markAllRead() {
     setItems((prev) => prev.map((item) => ({ ...item, read: true })));
+    if (apiMode) {
+      startTransition(async () => {
+        await markAllNoticesRead({ error: "", success: "" });
+      });
+    }
   }
 
   function markOneRead(id: string) {
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, read: true } : item)));
+    if (apiMode) {
+      startTransition(async () => {
+        await markNoticeRead(id, { error: "", success: "" });
+      });
+    }
   }
 
   return (

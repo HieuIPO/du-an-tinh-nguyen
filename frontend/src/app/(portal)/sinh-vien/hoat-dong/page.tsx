@@ -1,8 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ListFilter, Search, SlidersHorizontal } from "lucide-react";
-import { activities } from "@/data/mock";
 import { filterAndSortActivities } from "@/lib/ui-format";
+import { listActivities } from "@/lib/server/activities";
+import { getSession, isDemoMode } from "@/lib/server/session";
 import { ActivityCard } from "@/components/activity";
 import { categoryIcons } from "@/components/ui";
 
@@ -12,16 +13,27 @@ const BASE_CATEGORIES = ["Môi trường", "Sức khỏe", "Giáo dục", "Cộn
 export default async function Activities({ searchParams }: { searchParams: Promise<Query> }) {
   const params = await searchParams;
   const q = (typeof params.q === "string" ? params.q : "").trim().slice(0, 100);
-  const category = typeof params.category === "string" ? params.category : "";
+  const category = (typeof params.category === "string" ? params.category : "").trim().slice(0, 100);
   const sort = typeof params.sort === "string" && params.sort === "soonest" ? "soonest" : "newest";
-  const categories = [...new Set([...BASE_CATEGORIES, ...activities.map(a => a.category)])];
-  const items = filterAndSortActivities(activities.filter(a => a.status === "open"), q, category, sort);
+  const page = typeof params.page === "string" && /^[1-9]\d{0,4}$/.test(params.page) ? Number(params.page) : 1;
+
+  const [user, result] = await Promise.all([
+    getSession(),
+    listActivities("student", { search: q, category, page }),
+  ]);
+  const demo = isDemoMode();
+  const displayName = user?.fullName.trim().split(/\s+/).pop() ?? "bạn";
+  const categories = [...new Set([...BASE_CATEGORIES, ...result.items.map(a => a.category)])];
+  const items = demo
+    ? filterAndSortActivities(result.items.filter(a => a.status === "open"), q, category, sort)
+    : filterAndSortActivities(result.items, "", "", sort);
+  const href = (target: number) => `/sinh-vien/hoat-dong?${new URLSearchParams({ q, category, page: String(target) })}`;
 
   return <div className="discover-page">
     <section className="discover-hero" aria-label="Chào mừng">
       <div className="hero-copy">
         <h1>
-          Chào Hiếu!{" "}
+          Chào {displayName}!{" "}
           <span className="hero-wave-wrap" aria-hidden="true">
             👋
             <svg className="hero-spark" width="22" height="22" viewBox="0 0 22 22" fill="none">
@@ -118,11 +130,14 @@ export default async function Activities({ searchParams }: { searchParams: Promi
     {items.length ? (
       <div className="activity-grid">{items.map(a => <ActivityCard key={a.id} activity={a} />)}</div>
     ) : (
-      <div className="panel empty-state">
-        <h2>Không tìm thấy hoạt động</h2>
-        <p>Thử một từ khóa khác hoặc xóa bộ lọc hiện tại.</p>
-        <Link className="button button-secondary" href="/sinh-vien/hoat-dong">Xóa bộ lọc</Link>
-      </div>
+      <section className="panel empty-state"><h2>Không tìm thấy hoạt động phù hợp</h2><p>Thử đổi từ khóa hoặc chọn lại danh mục.</p><Link className="button button-secondary" href="/sinh-vien/hoat-dong">Xem tất cả</Link></section>
+    )}
+
+    {!demo && result.totalCount > result.pageSize && (
+      <nav aria-label="Phân trang hoạt động" className="pagination">
+        {result.page > 1 && <Link className="button button-secondary" href={href(result.page - 1)}>Trang trước</Link>}
+        {result.page * result.pageSize < result.totalCount && <Link className="button button-secondary" href={href(result.page + 1)}>Trang sau</Link>}
+      </nav>
     )}
   </div>;
 }

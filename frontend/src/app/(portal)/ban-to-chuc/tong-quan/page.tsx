@@ -12,8 +12,11 @@ import {
   Plus,
   UsersRound,
 } from "lucide-react";
+import { listActivities } from "@/lib/server/activities";
+import { isApiMode, requireRole } from "@/lib/server/session";
+import { dateLabel, timeLabel } from "@/lib/ui-format";
 
-const kpiCards = [
+const mockKpiCards = [
   { value: "12", label: "Hoạt động", sub: "Đang tổ chức", Icon: CalendarDays, tone: "green" },
   { value: "568", label: "Sinh viên tham gia", sub: "Tổng số đã duyệt", Icon: UsersRound, tone: "green" },
   { value: "2.766", label: "Giờ đóng góp", sub: "Đã được xác nhận", Icon: Clock3, tone: "green" },
@@ -50,7 +53,7 @@ const finalizePriority = [
   { id: "ho-tro-cong-dong", title: "Hỗ trợ cộng đồng địa phương", date: "Đã diễn ra: 06/12/2026" },
 ];
 
-const orgActivities = [
+const mockOrgActivities = [
   {
     index: 1,
     id: "chu-nhat-xanh",
@@ -118,7 +121,37 @@ const orgActivities = [
   },
 ] as const;
 
-export default function Overview() {
+export default async function Overview() {
+  await requireRole("organizer");
+  const api = isApiMode();
+  const result = api ? await listActivities("organizer", { page: 1, pageSize: 10 }) : null;
+
+  const kpiCards = api && result
+    ? [
+        { value: String(result.totalCount), label: "Hoạt động", sub: "Thuộc đơn vị", Icon: CalendarDays, tone: "green" as const },
+        { value: String(result.items.reduce((s, a) => s + a.approvedCount, 0)), label: "Sinh viên tham gia", sub: "Tổng số đã duyệt", Icon: UsersRound, tone: "green" as const },
+        { value: String(result.items.reduce((s, a) => s + a.expectedHours, 0)), label: "Giờ dự kiến", sub: "Tổng giờ hoạt động", Icon: Clock3, tone: "green" as const },
+        { value: String(result.items.filter((a) => a.status === "open").length), label: "Đang mở đăng ký", sub: "Cần theo dõi", Icon: UsersRound, tone: "amber" as const },
+        { value: String(result.items.filter((a) => a.status === "closed").length), label: "Hoạt động cần chốt", sub: "Hoàn tất kết quả", Icon: Flag, tone: "green" as const },
+      ]
+    : mockKpiCards;
+
+  const orgActivities = api && result
+    ? result.items.map((a, idx) => ({
+        index: idx + 1,
+        id: a.id,
+        title: a.title,
+        image: "/volunteer/banner.jpg",
+        date: dateLabel(a.startsAt),
+        time: `${timeLabel(a.startsAt)} – ${timeLabel(a.endsAt)}`,
+        approved: a.approvedCount,
+        capacity: a.capacity,
+        statusLabel: a.status === "open" ? "Đang tuyển" : a.status === "completed" ? "Đã kết thúc" : a.status === "closed" ? "Chờ chốt kết quả" : "Bản nháp",
+        statusTone: a.status === "open" ? "recruiting" : a.status === "completed" ? "ended" : "pending",
+        href: `/ban-to-chuc/hoat-dong/${a.id}/chinh-sua`,
+      }))
+    : mockOrgActivities;
+
   return (
     <div className="overview-page">
       <div className="org-page-head">
@@ -156,7 +189,7 @@ export default function Overview() {
           <div className="org-priority-head">
             <h3>
               <CalendarDays size={18} aria-hidden="true" />
-              Hoạt động sắp diễn ra <span>(2)</span>
+              Hoạt động sắp diễn ra <span>({upcomingPriority.length})</span>
             </h3>
             <Link href="/ban-to-chuc/hoat-dong" aria-label="Xem hoạt động sắp diễn ra">
               <ChevronRight size={17} aria-hidden="true" />
@@ -202,7 +235,7 @@ export default function Overview() {
           <div className="org-priority-head">
             <h3>
               <CircleCheck size={18} aria-hidden="true" />
-              Cần chốt kết quả <span>(3)</span>
+              Cần chốt kết quả <span>({finalizePriority.length})</span>
             </h3>
             <Link href="/ban-to-chuc/diem-danh" aria-label="Xem hoạt động cần chốt kết quả">
               <ChevronRight size={17} aria-hidden="true" />

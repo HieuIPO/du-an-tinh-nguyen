@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import type { Activity, Registration } from "@/types/domain";
+import { RegistrationDecision } from "./registration-controls";
 import {
   ArrowRight,
   CalendarDays,
@@ -71,9 +73,39 @@ function MyCategoryPill({ category }: { category: string }) {
   );
 }
 
-export function MyActivities() {
+export function MyActivities({
+  apiMode = false,
+  apiRegistrations = [],
+}: {
+  apiMode?: boolean;
+  apiRegistrations?: Registration[];
+}) {
   const [activeId, setActiveId] = useState<(typeof groups)[number]["id"]>("sap-dien-ra");
-  const g = groups.find((item) => item.id === activeId) ?? groups[0];
+
+  const activeGroups = apiMode
+    ? [
+        {
+          ...groups[0],
+          count: apiRegistrations.filter((r) => r.status === "approved").length,
+          activities: [] as Activity[],
+          registrations: apiRegistrations.filter((r) => r.status === "approved"),
+        },
+        {
+          ...groups[1],
+          count: apiRegistrations.filter((r) => r.status === "pending").length,
+          activities: [] as Activity[],
+          registrations: apiRegistrations.filter((r) => r.status === "pending"),
+        },
+        {
+          ...groups[2],
+          count: apiRegistrations.filter((r) => r.status === "rejected" || r.status === "cancelled").length,
+          activities: [] as Activity[],
+          registrations: apiRegistrations.filter((r) => r.status === "rejected" || r.status === "cancelled"),
+        },
+      ]
+    : groups.map((item) => ({ ...item, registrations: [] as Registration[] }));
+
+  const g = activeGroups.find((item) => item.id === activeId) ?? activeGroups[0];
   const HeadIcon = g.HeadIcon;
   const isUpcoming = g.id === "sap-dien-ra";
   const isCompleted = g.id === "da-tham-gia";
@@ -103,7 +135,7 @@ export function MyActivities() {
       </section>
 
       <div className="group-jump" role="tablist" aria-label="Nhóm hoạt động">
-        {groups.map((item) => {
+        {activeGroups.map((item) => {
           const Icon = item.TabIcon;
           const isActive = activeId === item.id;
           return (
@@ -140,7 +172,50 @@ export function MyActivities() {
             </div>
 
             <div className="my-list">
-              {g.activities.map((a) => (
+              {apiMode ? (
+                g.registrations.length === 0 ? (
+                  <div className="history-empty">
+                    <p>Chưa có hoạt động nào trong nhóm này.</p>
+                  </div>
+                ) : (
+                  g.registrations.map((reg) => (
+                    <article key={reg.id} className={`my-row${isUpcoming ? " is-upcoming" : ""}`}>
+                      <Image src="/volunteer/banner.jpg" width={192} height={114} alt={reg.activityTitle} />
+                      <div className="my-row-main">
+                        <MyCategoryPill category="Môi trường" />
+                        <h3>
+                          <Link href={`/sinh-vien/hoat-dong/${reg.activityId}`}>{reg.activityTitle}</Link>
+                        </h3>
+                        {reg.decisionReason && <p className="my-row-org">Ghi chú: {reg.decisionReason}</p>}
+                      </div>
+                      <div className="my-row-hours">
+                        <span>
+                          <Clock3 size={15} aria-hidden="true" />
+                          Đăng ký: <strong>{dateLabel(reg.createdAt)}</strong>
+                        </span>
+                      </div>
+                      <div className="my-row-actions">
+                        <Status kind={g.tone}>
+                          {isUpcoming ? "Đã duyệt" : isPending ? "Chờ duyệt" : reg.status === "cancelled" ? "Đã hủy" : "Từ chối"}
+                        </Status>
+                        {isUpcoming && (
+                          <Link className="button button-primary full-width" href={`/sinh-vien/diem-danh?activity=${reg.activityId}`}>
+                            <ScanQrCode size={16} aria-hidden="true" />
+                            Điểm danh QR
+                          </Link>
+                        )}
+                        {(isUpcoming || isPending) && (
+                          <RegistrationDecision registrationId={reg.id} status="cancelled" label="Hủy đăng ký" />
+                        )}
+                        <Link className="text-link" href={`/sinh-vien/hoat-dong/${reg.activityId}`}>
+                          Xem chi tiết <ArrowRight size={15} aria-hidden="true" />
+                        </Link>
+                      </div>
+                    </article>
+                  ))
+                )
+              ) : (
+                g.activities.map((a) => (
                 <article key={a.id} className={`my-row${isUpcoming ? " is-upcoming" : ""}`}>
                   <ActivityImage activity={a} sizes="(max-width: 767px) 90px, (max-width: 1023px) 120px, 192px" />
 
@@ -203,7 +278,8 @@ export function MyActivities() {
                     </Link>
                   </div>
                 </article>
-              ))}
+              ))
+              )}
             </div>
           </section>
     </div>

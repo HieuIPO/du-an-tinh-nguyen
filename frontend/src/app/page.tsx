@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { activities } from "@/data/mock";
-import { getSession } from "@/lib/server/session";
+import { listActivities } from "@/lib/server/activities";
+import { getSession, isApiMode } from "@/lib/server/session";
 import { LandingPage } from "@/components/landing-page";
 
 export const metadata: Metadata = {
@@ -12,6 +13,9 @@ export default async function Home() {
   const user = await getSession();
   if (!user) redirect("/dang-nhap");
   if (user.role === "organizer") redirect("/ban-to-chuc/tong-quan");
-  const featured = activities.filter((a) => a.status === "open").slice(0, 3);
+  const source = isApiMode()
+    ? (await listActivities("student", { page: 1 })).items
+    : activities;
+  const featured = source.filter((a) => a.status === "open").slice(0, 3);
   return <LandingPage activities={featured} user={user} />;
 }

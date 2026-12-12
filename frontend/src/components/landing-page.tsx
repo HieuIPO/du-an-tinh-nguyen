@@ -30,7 +30,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import type { Activity, SessionUser } from "@/types/domain";
-import { leaveDemo } from "@/app/actions";
+import { signOut } from "@/app/actions";
 import { dateLabel, participationPercent, timeLabel } from "@/lib/ui-format";
 import { Brand } from "./brand";
 
@@ -293,7 +293,7 @@ export function LandingPage({ activities, user }: { activities: Activity[]; user
                     <Link href="/ban-to-chuc/tong-quan"><LayoutDashboard size={17} />Tổng quan BTC</Link>
                   )}
                   <Link href={`${prefix}/thong-bao`}><Bell size={17} />Thông báo</Link>
-                  <form action={leaveDemo}>
+                  <form action={signOut}>
                     <button type="submit"><LogOut size={17} />Thoát bản mẫu</button>
                   </form>
                 </div>
@@ -320,7 +320,7 @@ export function LandingPage({ activities, user }: { activities: Activity[]; user
                 <Link href="/sinh-vien/thong-bao"><Bell size={16} aria-hidden="true" />Thông báo</Link>
                 <Link href="/sinh-vien/ho-so"><UserRound size={16} aria-hidden="true" />Hồ sơ</Link>
                 <div className="landing-mobile-actions">
-                  <form action={leaveDemo}>
+                  <form action={signOut}>
                     <button className="button button-secondary full-width" type="submit">
                       <LogOut size={16} aria-hidden="true" />Thoát bản mẫu
                     </button>
@@ -335,7 +335,7 @@ export function LandingPage({ activities, user }: { activities: Activity[]; user
                 <Link href="/ban-to-chuc/dang-ky"><ListChecks size={16} aria-hidden="true" />Duyệt đăng ký</Link>
                 <Link href="/ban-to-chuc/thong-bao"><Bell size={16} aria-hidden="true" />Thông báo</Link>
                 <div className="landing-mobile-actions">
-                  <form action={leaveDemo}>
+                  <form action={signOut}>
                     <button className="button button-secondary full-width" type="submit">
                       <LogOut size={16} aria-hidden="true" />Thoát bản mẫu
                     </button>

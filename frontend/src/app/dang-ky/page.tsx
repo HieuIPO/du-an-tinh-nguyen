@@ -1,8 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, Eye, GraduationCap, Info, Lock, Mail, User } from "lucide-react";
+import { RegisterForm } from "@/components/auth-forms";
 import { Brand } from "@/components/brand";
-import { getSession } from "@/lib/server/session";
+import { getSession, isApiMode } from "@/lib/server/session";
 
 function TitleSparkle() {
   return (
@@ -16,6 +17,7 @@ function TitleSparkle() {
 
 export default async function Register() {
   const user = await getSession();
+  const api = isApiMode();
 
   return (
     <main className="auth-shell">
@@ -56,7 +58,7 @@ export default async function Register() {
           {user && (
             <div className="auth-session-banner" role="status">
               <p>
-                Đang xem với vai trò <strong>{user.role === "student" ? "Sinh viên" : "Ban tổ chức"}</strong> ({user.fullName}).
+                Đang đăng nhập với vai trò <strong>{user.role === "student" ? "Sinh viên" : "Ban tổ chức"}</strong> ({user.fullName}).
               </p>
               <div className="auth-session-actions">
                 {user.role === "student" ? (
@@ -77,51 +79,55 @@ export default async function Register() {
             </div>
           )}
 
-          <fieldset disabled className="auth-fields">
-            <legend className="sr-only">Biểu mẫu đăng ký xem trước, không tạo tài khoản thật</legend>
+          {api ? (
+            <RegisterForm />
+          ) : (
+            <fieldset disabled className="auth-fields">
+              <legend className="sr-only">Biểu mẫu đăng ký xem trước, không tạo tài khoản thật</legend>
 
-            <div className="auth-field">
-              <label htmlFor="full-name">Họ và tên</label>
-              <div className="auth-input-wrap">
-                <User size={16} aria-hidden="true" />
-                <input id="full-name" type="text" autoComplete="name" placeholder="Nguyễn Minh Hiếu" />
+              <div className="auth-field">
+                <label htmlFor="full-name">Họ và tên</label>
+                <div className="auth-input-wrap">
+                  <User size={16} aria-hidden="true" />
+                  <input id="full-name" type="text" autoComplete="name" placeholder="Nguyễn Minh Hiếu" />
+                </div>
               </div>
-            </div>
 
-            <div className="auth-field">
-              <label htmlFor="student-code">Mã sinh viên</label>
-              <div className="auth-input-wrap">
-                <GraduationCap size={16} aria-hidden="true" />
-                <input id="student-code" type="text" placeholder="SV23001245" />
+              <div className="auth-field">
+                <label htmlFor="student-code">Mã sinh viên</label>
+                <div className="auth-input-wrap">
+                  <GraduationCap size={16} aria-hidden="true" />
+                  <input id="student-code" type="text" placeholder="SV23001245" />
+                </div>
               </div>
-            </div>
 
-            <div className="auth-field">
-              <label htmlFor="register-email">Email</label>
-              <div className="auth-input-wrap">
-                <Mail size={16} aria-hidden="true" />
-                <input id="register-email" type="email" autoComplete="email" placeholder="minhhieu@dthu.edu.vn" />
+              <div className="auth-field">
+                <label htmlFor="register-email">Email</label>
+                <div className="auth-input-wrap">
+                  <Mail size={16} aria-hidden="true" />
+                  <input id="register-email" type="email" autoComplete="email" placeholder="minhhieu@dthu.edu.vn" />
+                </div>
               </div>
-            </div>
 
-            <div className="auth-field">
-              <label htmlFor="register-password">Mật khẩu</label>
-              <div className="auth-input-wrap">
-                <Lock size={16} aria-hidden="true" />
-                <input id="register-password" type="password" autoComplete="new-password" placeholder="••••••••••" />
-                <Eye size={16} className="auth-input-end" aria-hidden="true" />
+              <div className="auth-field">
+                <label htmlFor="register-password">Mật khẩu</label>
+                <div className="auth-input-wrap">
+                  <Lock size={16} aria-hidden="true" />
+                  <input id="register-password" type="password" autoComplete="new-password" placeholder="••••••••••" />
+                  <Eye size={16} className="auth-input-end" aria-hidden="true" />
+                </div>
               </div>
-            </div>
 
-            <div className="auth-role-info">
-              <Info size={16} aria-hidden="true" />
-              <span>Tài khoản Ban tổ chức được cấp riêng bởi nhà trường/đơn vị.</span>
-            </div>
+              <div className="auth-role-info">
+                <Info size={16} aria-hidden="true" />
+                <span>Tài khoản Ban tổ chức được cấp riêng bởi nhà trường/đơn vị.</span>
+              </div>
 
-            <button className="button button-primary full-width auth-submit-btn" type="button" disabled>
-              Đăng ký tài khoản
-            </button>
-          </fieldset>
+              <button className="button button-primary full-width auth-submit-btn" type="button" disabled>
+                Đăng ký tài khoản
+              </button>
+            </fieldset>
+          )}
 
           <p className="auth-switch">
             <ArrowLeft size={14} aria-hidden="true" />

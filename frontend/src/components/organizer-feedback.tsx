@@ -12,6 +12,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { activities } from "@/data/mock";
+import type { Activity } from "@/types/domain";
 
 type FeedbackItem = {
   name: string;
@@ -130,12 +131,25 @@ function StarRow({ rating }: { rating: number }) {
   );
 }
 
-export function OrganizerFeedback() {
-  const [activityId, setActivityId] = useState(activities[0].id);
+export function OrganizerFeedback({
+  apiMode = false,
+  apiActivities,
+  apiSelectedId,
+  apiFeedback,
+}: {
+  apiMode?: boolean;
+  apiActivities?: Activity[];
+  apiSelectedId?: string;
+  apiFeedback?: { total: number; avg: string; items: FeedbackItem[] };
+}) {
+  const activityPool = apiMode && apiActivities?.length ? apiActivities : activities;
+  const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0].id);
   const [pageSize, setPageSize] = useState("10");
   const [currentPage, setCurrentPage] = useState(1);
 
-  const data = feedbackByActivity[activityId] ?? { total: 0, avg: "– / 5", items: [] };
+  const data = apiMode && apiFeedback
+    ? apiFeedback
+    : (feedbackByActivity[activityId] ?? { total: 0, avg: "– / 5", items: [] });
 
   return (
     <div className="fb-page">
@@ -165,7 +179,7 @@ export function OrganizerFeedback() {
                 setCurrentPage(1);
               }}
             >
-              {activities.map((a) => (
+              {activityPool.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.title}
                 </option>

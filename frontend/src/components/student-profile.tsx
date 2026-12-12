@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { updateProfile } from "@/app/(portal)/sinh-vien/ho-so/actions";
+import type { MyProfile } from "@/types/domain";
 import {
   ArrowLeft,
   Building2,
@@ -51,11 +53,30 @@ function TitleSparkle() {
   );
 }
 
-export function StudentProfile() {
-  const [saved, setSaved] = useState<ProfileData>(initialProfile);
-  const [draft, setDraft] = useState<ProfileData>(initialProfile);
+export function StudentProfile({
+  apiMode = false,
+  apiProfile = null,
+}: {
+  apiMode?: boolean;
+  apiProfile?: MyProfile | null;
+}) {
+  const seed: ProfileData = apiMode && apiProfile
+    ? {
+        fullName: apiProfile.fullName,
+        studentId: apiProfile.studentCode ?? "Chưa cập nhật",
+        className: apiProfile.className ?? "CNTT23A",
+        faculty: apiProfile.faculty ?? "Công nghệ thông tin",
+        phone: apiProfile.phoneNumber ?? "",
+        email: apiProfile.email,
+      }
+    : initialProfile;
+
+  const [saved, setSaved] = useState<ProfileData>(seed);
+  const [draft, setDraft] = useState<ProfileData>(seed);
   const [mode, setMode] = useState<"view" | "edit">("edit");
   const [showSavedBanner, setShowSavedBanner] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [isPending, startTransition] = useTransition();
 
   const isDirty =
     draft.fullName !== saved.fullName ||
@@ -67,6 +88,24 @@ export function StudentProfile() {
   function handleSave(event: React.FormEvent) {
     event.preventDefault();
     if (!isDirty) return;
+    setSaveError("");
+    if (apiMode) {
+      const formData = new FormData();
+      formData.set("fullName", draft.fullName);
+      formData.set("phone", draft.phone);
+      formData.set("className", draft.className);
+      formData.set("faculty", draft.faculty);
+      startTransition(async () => {
+        const res = await updateProfile({ error: "", success: "" }, formData);
+        if (res.error) {
+          setSaveError(res.error);
+          return;
+        }
+        setSaved(draft);
+        setShowSavedBanner(true);
+      });
+      return;
+    }
     setSaved(draft);
     setShowSavedBanner(true);
   }
@@ -198,6 +237,11 @@ export function StudentProfile() {
             </button>
           </div>
 
+          {saveError && (
+            <p className="notice" role="alert" style={{ marginBottom: 12 }}>
+              {saveError}
+            </p>
+          )}
           {showSavedBanner && (
             <div className="profile-saved-toast" role="status">
               <CheckCircle2 size={17} aria-hidden="true" />
@@ -334,10 +378,10 @@ export function StudentProfile() {
               <button
                 type="submit"
                 className="button button-primary profile-btn-save"
-                disabled={mode === "view" || !isDirty}
+                disabled={mode === "view" || !isDirty || isPending}
               >
                 <Check size={16} aria-hidden="true" />
-                Lưu thay đổi
+                {isPending ? "Đang lưu…" : "Lưu thay đổi"}
               </button>
             </div>
 

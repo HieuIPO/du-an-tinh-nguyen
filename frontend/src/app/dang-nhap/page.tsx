@@ -2,8 +2,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { Eye, Lock, Mail } from "lucide-react";
 import { enterDemo } from "@/app/actions";
+import { LoginForm } from "@/components/auth-forms";
 import { Brand } from "@/components/brand";
-import { getSession, isDemoMode } from "@/lib/server/session";
+import { getSession, isApiMode, isDemoMode } from "@/lib/server/session";
 
 function TitleSparkle() {
   return (
@@ -15,9 +16,15 @@ function TitleSparkle() {
   );
 }
 
-export default async function Login() {
+type Query = Record<string, string | string[] | undefined>;
+
+export default async function Login({ searchParams }: { searchParams: Promise<Query> }) {
   const demo = isDemoMode();
+  const api = isApiMode();
   const user = await getSession();
+  const params = await searchParams;
+  const registered = params.registered === "1";
+  const signedOutLocal = params.signedout === "local";
 
   return (
     <main className="auth-shell">
@@ -53,10 +60,21 @@ export default async function Login() {
           </div>
           <p className="auth-panel-sub">Đăng nhập để quản lý hoạt động và theo dõi hành trình tình nguyện của bạn.</p>
 
+          {registered && (
+            <p className="auth-role-info" role="status">
+              Đăng ký tài khoản thành công. Vui lòng đăng nhập để tiếp tục.
+            </p>
+          )}
+          {signedOutLocal && (
+            <p className="notice" role="status">
+              Đã đăng xuất trên trình duyệt này.
+            </p>
+          )}
+
           {user && (
             <div className="auth-session-banner" role="status">
               <p>
-                Đang xem với vai trò <strong>{user.role === "student" ? "Sinh viên" : "Ban tổ chức"}</strong> ({user.fullName}).
+                Đang đăng nhập với vai trò <strong>{user.role === "student" ? "Sinh viên" : "Ban tổ chức"}</strong> ({user.fullName}).
               </p>
               <div className="auth-session-actions">
                 {user.role === "student" ? (
@@ -77,30 +95,34 @@ export default async function Login() {
             </div>
           )}
 
-          <fieldset disabled className="auth-fields">
-            <legend className="sr-only">Biểu mẫu đăng nhập xem trước, chưa kết nối xác thực</legend>
+          {api ? (
+            <LoginForm />
+          ) : (
+            <fieldset disabled className="auth-fields">
+              <legend className="sr-only">Biểu mẫu đăng nhập xem trước, chưa kết nối xác thực</legend>
 
-            <div className="auth-field">
-              <label htmlFor="email">Email</label>
-              <div className="auth-input-wrap">
-                <Mail size={16} aria-hidden="true" />
-                <input id="email" type="email" placeholder="Nhập email của bạn" autoComplete="username" />
+              <div className="auth-field">
+                <label htmlFor="email">Email</label>
+                <div className="auth-input-wrap">
+                  <Mail size={16} aria-hidden="true" />
+                  <input id="email" type="email" placeholder="Nhập email của bạn" autoComplete="username" />
+                </div>
               </div>
-            </div>
 
-            <div className="auth-field">
-              <label htmlFor="password">Mật khẩu</label>
-              <div className="auth-input-wrap">
-                <Lock size={16} aria-hidden="true" />
-                <input id="password" type="password" placeholder="Nhập mật khẩu" autoComplete="current-password" />
-                <Eye size={16} className="auth-input-end" aria-hidden="true" />
+              <div className="auth-field">
+                <label htmlFor="password">Mật khẩu</label>
+                <div className="auth-input-wrap">
+                  <Lock size={16} aria-hidden="true" />
+                  <input id="password" type="password" placeholder="Nhập mật khẩu" autoComplete="current-password" />
+                  <Eye size={16} className="auth-input-end" aria-hidden="true" />
+                </div>
               </div>
-            </div>
 
-            <button className="button button-primary full-width auth-submit-btn" type="button" disabled>
-              Đăng nhập
-            </button>
-          </fieldset>
+              <button className="button button-primary full-width auth-submit-btn" type="button" disabled>
+                Đăng nhập
+              </button>
+            </fieldset>
+          )}
 
           <p className="auth-switch">
             Bạn chưa có tài khoản? <Link href="/dang-ky">Đăng ký sinh viên</Link>
@@ -119,11 +141,11 @@ export default async function Login() {
                 </button>
               </form>
             </div>
-          ) : (
+          ) : !api ? (
             <p className="notice">
               Giao diện mẫu chỉ mở trong môi trường phát triển. Xem README để biết cách cấu hình xác thực backend.
             </p>
-          )}
+          ) : null}
         </section>
       </div>
     </main>

@@ -1,0 +1,64 @@
+@HostAddress = http://127.0.0.1:5084
+@OngoingActivityId = 22222222-2222-2222-2222-222222222203
+
+GET {{HostAddress}}/health
+Accept: application/json
+
+### Đăng ký Sinh viên mới
+POST {{HostAddress}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Sinh viên thử nghiệm",
+  "studentCode": "SV20261001",
+  "email": "sv.thu@example.edu.vn",
+  "password": "Password123"
+}
+
+### Đăng nhập bằng tài khoản Sinh viên mẫu (Development Seeder)
+POST {{HostAddress}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "sinhvien.mau@volunteer.local",
+  "password": "Student@123"
+}
+
+### Lấy thông tin định danh (/auth/me)
+GET {{HostAddress}}/api/v1/auth/me
+Authorization: Bearer {{studentAccessToken}}
+
+### Xem hồ sơ cá nhân
+GET {{HostAddress}}/api/v1/me/profile
+Authorization: Bearer {{studentAccessToken}}
+
+### Sinh viên đăng ký hoạt động mẫu
+POST {{HostAddress}}/api/v1/activities/{{OngoingActivityId}}/registrations
+Authorization: Bearer {{studentAccessToken}}
+
+### Ban tổ chức xem danh sách đăng ký của hoạt động
+GET {{HostAddress}}/api/v1/activities/{{OngoingActivityId}}/registrations
+Authorization: Bearer {{organizerAccessToken}}
+
+### Ban tổ chức mở phiên điểm danh QR (15 phút)
+POST {{HostAddress}}/api/v1/activities/{{OngoingActivityId}}/attendance-sessions
+Authorization: Bearer {{organizerAccessToken}}
+Content-Type: application/json
+
+{
+  "durationMinutes": 15
+}
+
+### Sinh viên quét mã QR điểm danh
+POST {{HostAddress}}/api/v1/attendance/check-in
+Authorization: Bearer {{studentAccessToken}}
+Content-Type: application/json
+
+{
+  "activityId": "{{OngoingActivityId}}",
+  "qrToken": "{{qrToken}}"
+}
+
+### Ban tổ chức chốt kết quả toàn hoạt động
+POST {{HostAddress}}/api/v1/activities/{{OngoingActivityId}}/finalize
+Authorization: Bearer {{organizerAccessToken}}

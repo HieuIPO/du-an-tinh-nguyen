@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/Application/">
+    <Project Path="Application/Volunteer.Application.csproj" />
+  </Folder>
+  <Folder Name="/Domain/">
+    <Project Path="Domain/Volunteer.Domain.csproj" />
+  </Folder>
+  <Folder Name="/Infrastructure/">
+    <Project Path="Infrastructure/Volunteer.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/WebAPI/">
+    <Project Path="WebAPI/Volunteer.WebAPI.csproj" />
+  </Folder>
+  <Project Path="../tests/backend/Volunteer.Tests/Volunteer.Tests.csproj" />
+</Solution>

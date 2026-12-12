@@ -3,7 +3,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { Bell, ChevronDown, Landmark, LogOut, UserRound } from "lucide-react";
 import type { SessionUser } from "@/types/domain";
-import { leaveDemo } from "@/app/actions";
+import { signOut } from "@/app/actions";
+import { isApiMode } from "@/lib/server/session";
 import { Brand } from "./brand";
 import { NavLinks } from "./nav-links";
 import { MobileNav } from "./mobile-nav";
@@ -11,6 +12,7 @@ import { MobileNav } from "./mobile-nav";
 export function PortalShell({ user, children }: { user: SessionUser; children: ReactNode }) {
   const student = user.role === "student";
   const prefix = student ? "/sinh-vien" : "/ban-to-chuc";
+  const signOutLabel = isApiMode() ? "Đăng xuất" : "Thoát bản mẫu";
   return <>
     <a href="#noi-dung" className="skip-link">Đến nội dung chính</a>
     <div className={`portal ${student ? "portal-student" : "portal-organizer"}`}>
@@ -32,7 +34,7 @@ export function PortalShell({ user, children }: { user: SessionUser; children: R
               <nav className="student-nav" aria-label="Điều hướng Sinh viên"><NavLinks role="student" primaryOnly /></nav>
               <div className="account-actions">
                 <Link className="icon-action" href={`${prefix}/thong-bao`} aria-label="Thông báo"><Bell size={21} /><span className="notification-dot" /></Link>
-                <details className="account-menu"><summary aria-label={`Mở menu tài khoản của ${user.fullName}`}><span className="avatar"><UserRound size={19} /></span><span className="account-name"><strong>{user.fullName}</strong><small>Sinh viên</small></span><ChevronDown className="account-chevron" size={15} aria-hidden="true" /></summary><div className="account-dropdown"><Link href="/sinh-vien/ho-so"><UserRound size={17} />Hồ sơ</Link><Link href={`${prefix}/thong-bao`}><Bell size={17} />Thông báo</Link><form action={leaveDemo}><button type="submit"><LogOut size={17} />Thoát bản mẫu</button></form></div></details>
+                <details className="account-menu"><summary aria-label={`Mở menu tài khoản của ${user.fullName}`}><span className="avatar"><UserRound size={19} /></span><span className="account-name"><strong>{user.fullName}</strong><small>Sinh viên</small></span><ChevronDown className="account-chevron" size={15} aria-hidden="true" /></summary><div className="account-dropdown"><Link href="/sinh-vien/ho-so"><UserRound size={17} />Hồ sơ</Link><Link href={`${prefix}/thong-bao`}><Bell size={17} />Thông báo</Link><form action={signOut}><button type="submit"><LogOut size={17} />{signOutLabel}</button></form></div></details>
               </div>
             </div>
           ) : (
@@ -44,7 +46,7 @@ export function PortalShell({ user, children }: { user: SessionUser; children: R
               </div>
               <div className="account-actions">
                 <Link className="icon-action" href={`${prefix}/thong-bao`} aria-label="Thông báo"><Bell size={21} /><span className="notification-dot" /></Link>
-                <details className="account-menu"><summary aria-label={`Mở menu tài khoản của ${user.fullName}`}><span className="avatar"><UserRound size={19} /></span><span className="account-name"><strong>{user.fullName}</strong><small>Ban tổ chức</small></span><ChevronDown className="account-chevron" size={15} aria-hidden="true" /></summary><div className="account-dropdown"><Link href={`${prefix}/thong-bao`}><Bell size={17} />Thông báo</Link><form action={leaveDemo}><button type="submit"><LogOut size={17} />Thoát bản mẫu</button></form></div></details>
+                <details className="account-menu"><summary aria-label={`Mở menu tài khoản của ${user.fullName}`}><span className="avatar"><UserRound size={19} /></span><span className="account-name"><strong>{user.fullName}</strong><small>Ban tổ chức</small></span><ChevronDown className="account-chevron" size={15} aria-hidden="true" /></summary><div className="account-dropdown"><Link href={`${prefix}/thong-bao`}><Bell size={17} />Thông báo</Link><form action={signOut}><button type="submit"><LogOut size={17} />{signOutLabel}</button></form></div></details>
               </div>
             </>
           )}

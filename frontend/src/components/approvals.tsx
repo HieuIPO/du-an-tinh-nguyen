@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
+import { changeRegistration } from "@/app/(portal)/workflow-actions";
+import type { Activity, Registration } from "@/types/domain";
 import {
   CalendarDays,
   Check,
@@ -23,6 +25,7 @@ import { ActivityImage } from "./ui";
 type RegStatus = "pending" | "approved" | "rejected";
 
 type SampleRegistration = {
+  id?: string;
   activityId: string;
   name: string;
   code: string;
@@ -59,23 +62,43 @@ export function Approvals({
   search = "",
   status = "pending",
   id = "chu-nhat-xanh",
+  apiMode = false,
+  apiActivities,
+  apiRegistrations,
 }: {
   search?: string;
   status?: string;
   id?: string;
+  apiMode?: boolean;
+  apiActivities?: Activity[];
+  apiRegistrations?: Registration[];
 }) {
-  const initialActivity = activities.find((a) => a.id === id)?.id ?? activities[0].id;
+  const activityPool = apiMode && apiActivities?.length ? apiActivities : activities;
+  const initialActivity = activityPool.find((a) => a.id === id)?.id ?? activityPool[0].id;
   const initialStatus = (validStatuses.has(status) ? status : "pending") as "all" | RegStatus;
 
-  const [rows, setRows] = useState<SampleRegistration[]>(initialRows);
+  const seededRows: SampleRegistration[] = apiMode && apiRegistrations
+    ? apiRegistrations.map((r) => ({
+        id: r.id,
+        activityId: r.activityId,
+        name: r.studentName,
+        code: r.studentCode ?? r.studentId.slice(0, 8),
+        className: "—",
+        date: dateLabel(r.createdAt),
+        status: r.status === "cancelled" ? "rejected" : r.status,
+      }))
+    : initialRows;
+
+  const [rows, setRows] = useState<SampleRegistration[]>(seededRows);
   const [activityId, setActivityId] = useState(initialActivity);
   const [statusTab, setStatusTab] = useState<"all" | RegStatus>(initialStatus);
   const [query, setQuery] = useState(search);
   const [classFilter, setClassFilter] = useState("all");
   const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
 
-  const selected = activities.find((a) => a.id === activityId) ?? activities[0];
+  const selected = activityPool.find((a) => a.id === activityId) ?? activityPool[0];
   const eventRows = rows.filter((r) => r.activityId === selected.id);
   const classes = Array.from(new Set(eventRows.map((r) => r.className))).sort();
 
@@ -105,11 +128,23 @@ export function Approvals({
 
   function updateStatus(codes: string[], nextStatus: "approved" | "rejected") {
     const codeSet = new Set(codes);
+    const targetIds = rows
+      .filter((r) => r.activityId === selected.id && codeSet.has(r.code) && r.id)
+      .map((r) => r.id as string);
     setRows((prev) =>
       prev.map((r) => (r.activityId === selected.id && codeSet.has(r.code) ? { ...r, status: nextStatus } : r)),
     );
     setSelectedCodes((prev) => prev.filter((c) => !codeSet.has(c)));
     setToast(nextStatus === "approved" ? "Đã duyệt đăng ký thành công!" : "Đã từ chối đăng ký.");
+    if (apiMode && targetIds.length > 0) {
+      startTransition(async () => {
+        for (const regId of targetIds) {
+          const fd = new FormData();
+          if (nextStatus === "rejected") fd.set("reason", "Không đủ điều kiện hoặc hết chỉ tiêu.");
+          await changeRegistration(regId, nextStatus, { error: "", success: "" }, fd);
+        }
+      });
+    }
   }
 
   const tabs: { key: "all" | RegStatus; label: string; count: number }[] = [
@@ -157,7 +192,7 @@ export function Approvals({
                 setSelectedCodes([]);
               }}
             >
-              {activities.map((a) => (
+              {activityPool.map((a) => (
                 <option value={a.id} key={a.id}>
                   {a.title}
                 </option>

@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
+import { finalizeActivityAction, setManualAttendanceAction } from "@/app/(portal)/ban-to-chuc/diem-danh/actions";
+import type { Activity, Registration } from "@/types/domain";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -21,6 +23,7 @@ import { activities } from "@/data/mock";
 import { matchesText } from "@/lib/foundation";
 
 type AttendanceRow = {
+  registrationId?: string;
   name: string;
   code: string;
   qrScanned: boolean;
@@ -65,17 +68,40 @@ function SampleQrGraphic() {
   );
 }
 
-export function OrganizerAttendance() {
-  const [activityId, setActivityId] = useState(activities[0].id);
-  const [rows, setRows] = useState<AttendanceRow[]>(initialAttendance);
+export function OrganizerAttendance({
+  apiMode = false,
+  apiActivities,
+  apiSelectedId,
+  apiRegistrations,
+}: {
+  apiMode?: boolean;
+  apiActivities?: Activity[];
+  apiSelectedId?: string;
+  apiRegistrations?: Registration[];
+}) {
+  const activityPool = apiMode && apiActivities?.length ? apiActivities : activities;
+  const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0].id);
+  const selectedActivity = activityPool.find((a) => a.id === activityId) ?? activityPool[0];
+  const seededRows: AttendanceRow[] = apiMode && apiRegistrations
+    ? apiRegistrations.map((r) => ({
+        registrationId: r.id,
+        name: r.studentName,
+        code: r.studentCode ?? r.studentId.slice(0, 8),
+        qrScanned: Boolean(r.checkedInAt),
+        expectedHours: selectedActivity.expectedHours,
+        confirmedHours: r.recordedHours,
+        confirmed: r.attendanceStatus === "present",
+      }))
+    : initialAttendance;
+
+  const [rows, setRows] = useState<AttendanceRow[]>(seededRows);
   const [query, setQuery] = useState("");
   const [qrFilter, setQrFilter] = useState<"all" | "scanned" | "unscanned">("all");
   const [confirmFilter, setConfirmFilter] = useState<"all" | "confirmed" | "pending">("all");
-  const [selectedCodes, setSelectedCodes] = useState<string[]>(["22110001"]);
+  const [selectedCodes, setSelectedCodes] = useState<string[]>(apiMode ? [] : ["22110001"]);
   const [showFinalizeModal, setShowFinalizeModal] = useState(false);
-  const [finalized, setFinalized] = useState(false);
-
-  const selectedActivity = activities.find((a) => a.id === activityId) ?? activities[0];
+  const [finalized, setFinalized] = useState(selectedActivity.status === "completed");
+  const [, startTransition] = useTransition();
 
   const filtered = rows.filter((r) => {
     if (qrFilter === "scanned" && !r.qrScanned) return false;
@@ -104,6 +130,7 @@ export function OrganizerAttendance() {
   function applyConfirm(nextConfirmed: boolean) {
     if (finalized || selectedCodes.length === 0) return;
     const set = new Set(selectedCodes);
+    const targets = rows.filter((r) => set.has(r.code) && r.registrationId);
     setRows((prev) =>
       prev.map((r) =>
         set.has(r.code)
@@ -111,6 +138,23 @@ export function OrganizerAttendance() {
           : r,
       ),
     );
+    if (apiMode && targets.length > 0) {
+      startTransition(async () => {
+        for (const row of targets) {
+          const fd = new FormData();
+          fd.set("registrationId", row.registrationId as string);
+          fd.set("activityId", selectedActivity.id);
+          fd.set("attendanceStatus", nextConfirmed ? "present" : "absent");
+          fd.set("reason", nextConfirmed ? "Xác nhận tham gia trên cổng Ban tổ chức" : "Hủy xác nhận tham gia");
+          await setManualAttendanceAction(
+            row.registrationId as string,
+            selectedActivity.id,
+            { error: "", success: "", updatedAt: "" },
+            fd,
+          );
+        }
+      });
+    }
   }
 
   return (
@@ -140,7 +184,7 @@ export function OrganizerAttendance() {
               setFinalized(false);
             }}
           >
-            {activities.map((a) => (
+            {activityPool.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.title}
               </option>
@@ -417,6 +461,13 @@ export function OrganizerAttendance() {
                 onClick={() => {
                   setFinalized(true);
                   setShowFinalizeModal(false);
+                  if (apiMode) {
+                    startTransition(async () => {
+                      const fd = new FormData();
+                      fd.set("activityId", selectedActivity.id);
+                      await finalizeActivityAction(selectedActivity.id, { error: "", success: "", result: null }, fd);
+                    });
+                  }
                 }}
               >
                 <CheckCircle2 size={16} aria-hidden="true" />

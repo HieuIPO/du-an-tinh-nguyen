@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { checkInWithQrAction, type StudentCheckInState } from "@/app/(portal)/sinh-vien/diem-danh/actions";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -39,10 +40,23 @@ function TitleSparkle() {
   );
 }
 
-export function StudentQrAttendance() {
+export function StudentQrAttendance({
+  apiMode = false,
+  approvedActivities = [],
+  defaultActivityId = "",
+}: {
+  apiMode?: boolean;
+  approvedActivities?: { id: string; title: string }[];
+  defaultActivityId?: string;
+}) {
   const [scanState, setScanState] = useState<ScanState>("ready");
   const [cameraGranted, setCameraGranted] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [selectedActivityId, setSelectedActivityId] = useState(
+    defaultActivityId || approvedActivities[0]?.id || "",
+  );
+  const initialCheckIn: StudentCheckInState = { error: "", success: "", checkIn: null };
+  const [checkInState, checkInAction, checkInPending] = useActionState(checkInWithQrAction, initialCheckIn);
 
   return (
     <div className="qr-page">
@@ -195,6 +209,44 @@ export function StudentQrAttendance() {
           </div>
 
           <div className="qr-camera-actions">
+            {apiMode && (
+              <form action={checkInAction} className="auth-fields" style={{ marginBottom: 8 }}>
+                {approvedActivities.length > 0 && (
+                  <select
+                    name="activityId"
+                    aria-label="Chọn hoạt động điểm danh"
+                    value={selectedActivityId}
+                    onChange={(e) => setSelectedActivityId(e.target.value)}
+                  >
+                    {approvedActivities.map((act) => (
+                      <option key={act.id} value={act.id}>
+                        {act.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input
+                  type="text"
+                  name="qrToken"
+                  placeholder="Nhập mã phiên QR từ Ban tổ chức..."
+                  aria-label="Mã phiên QR"
+                  required
+                />
+                <button type="submit" className="button button-primary full-width" disabled={checkInPending}>
+                  {checkInPending ? "Đang xác nhận…" : "Gửi mã điểm danh"}
+                </button>
+                {checkInState.error && (
+                  <p className="notice" role="alert">
+                    {checkInState.error}
+                  </p>
+                )}
+                {checkInState.success && (
+                  <p className="form-note" role="status">
+                    {checkInState.success}
+                  </p>
+                )}
+              </form>
+            )}
             <button
               type="button"
               className="button button-primary full-width"
