@@ -14,6 +14,7 @@ export function parseAuthMe(value: unknown): SessionUser | null {
     role: user.role,
     organizationId: typeof user.organizationId === "string" ? user.organizationId : null,
     organizationName: typeof user.organizationName === "string" ? user.organizationName : null,
+    mustChangePassword: user.mustChangePassword === true,
   };
 }
 
@@ -38,7 +39,7 @@ export function isSameOrigin(origin: string | null, expectedOrigin: string | nul
   } catch { return false; }
 }
 
-export interface AuthTokens { accessToken: string; refreshToken: string; expiresAt: string }
+export interface AuthTokens { accessToken: string; refreshToken: string; expiresAt: string; mustChangePassword?: boolean }
 export function parseAuthTokens(value: unknown): AuthTokens | null {
   if (!value || typeof value !== "object") return null;
   const token = value as Record<string, unknown>;
@@ -46,5 +47,10 @@ export function parseAuthTokens(value: unknown): AuthTokens | null {
       typeof token.refreshToken !== "string" || !token.refreshToken ||
       typeof token.expiresAt !== "string" || !Number.isFinite(Date.parse(token.expiresAt)) ||
       Date.parse(token.expiresAt) <= Date.now()) return null;
-  return { accessToken: token.accessToken, refreshToken: token.refreshToken, expiresAt: token.expiresAt };
+  return {
+    accessToken: token.accessToken,
+    refreshToken: token.refreshToken,
+    expiresAt: token.expiresAt,
+    mustChangePassword: token.mustChangePassword === true,
+  };
 }

@@ -7,7 +7,7 @@ import type {
 
 const GUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ZERO_GUID = "00000000-0000-0000-0000-000000000000";
-const TOKEN_REGEX = /^[A-Za-z0-9\-_+=/.]{16,512}$/;
+const TOKEN_REGEX = /^(?:\d{6}|[A-Za-z0-9\-_+=/.]{16,512})$/;
 const QR_PAYLOAD_PREFIX = "vqr1:";
 
 export function isValidGuid(value: string): boolean {
@@ -85,7 +85,7 @@ export function parseQrCheckInInput(rawInput: string, fallbackActivityId = ""): 
   }
 
   if (!TOKEN_REGEX.test(trimmed)) {
-    return { ok: false, error: "Mã QR phải có từ 16 đến 512 ký tự hợp lệ và không chứa khoảng trắng." };
+    return { ok: false, error: "Mã điểm danh phải gồm 6 chữ số hoặc mã QR hợp lệ (không chứa khoảng trắng)." };
   }
 
   const cleanActivityId = fallbackActivityId.trim();
@@ -201,6 +201,9 @@ export function evaluateFinalizationReadiness(input: {
   const isEligibleStatus = input.activity.status === "open" || input.activity.status === "closed";
   const startsAtMs = Date.parse(input.activity.startsAt);
   const hasStarted = Number.isFinite(startsAtMs) && input.nowMs >= startsAtMs;
+  const hasClosedSession = input.sessions.some((s) => !s.isOpen);
+  const hasConductedAttendance = hasClosedSession || presentCount > 0 || absentCount > 0;
+  const hasStartedOrAttended = hasStarted || hasConductedAttendance;
   const noOpenSessions = openSessionsCount === 0;
   const noPendingRegistrations = pendingCount === 0;
 
@@ -211,8 +214,8 @@ export function evaluateFinalizationReadiness(input: {
     blockingReasons.push("Chỉ có thể chốt kết quả cho hoạt động đang mở hoặc đã đóng đăng ký.");
   }
 
-  if (!isCompleted && !hasStarted) {
-    blockingReasons.push("Hoạt động chưa đến thời gian bắt đầu diễn ra.");
+  if (!isCompleted && !hasStartedOrAttended) {
+    blockingReasons.push("Hoạt động chưa đến thời gian bắt đầu và chưa hoàn thành điểm danh.");
   }
   if (!isCompleted && !noOpenSessions) {
     blockingReasons.push(`Còn ${openSessionsCount} phiên QR đang mở. Hãy đóng phiên QR trước khi chốt.`);
@@ -234,9 +237,13 @@ export function evaluateFinalizationReadiness(input: {
     },
     {
       id: "started",
-      label: "Thời gian diễn ra",
-      passed: hasStarted,
-      detail: hasStarted ? "Hoạt động đã bắt đầu" : "Chưa tới giờ bắt đầu",
+      label: "Thời gian / Điểm danh",
+      passed: hasStartedOrAttended,
+      detail: hasStarted
+        ? "Hoạt động đã bắt đầu"
+        : hasConductedAttendance
+          ? "Đã thực hiện điểm danh"
+          : "Chưa tới giờ bắt đầu và chưa có phiên điểm danh đã đóng",
     },
     {
       id: "sessions",

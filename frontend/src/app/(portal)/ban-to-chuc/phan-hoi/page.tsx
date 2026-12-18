@@ -1,4 +1,5 @@
 import { OrganizerFeedback } from "@/components/organizer-feedback";
+import { AdminDataUnavailable } from "@/components/admin-data-unavailable";
 import { filterFeedbackEligibleActivities } from "@/lib/organizer-pipeline";
 import { parseActivitySearchParam, parsePageParam } from "@/lib/report-contract";
 import { getOrganizerFeedbackView } from "@/lib/server/report-service";
@@ -18,7 +19,7 @@ export default async function OrganizerFeedbackPage({
   await requireRole("organizer");
   const api = isApiMode();
   if (!api) {
-    return <OrganizerFeedback />;
+    return <AdminDataUnavailable title="Phản hồi" />;
   }
 
   const params = await searchParams;

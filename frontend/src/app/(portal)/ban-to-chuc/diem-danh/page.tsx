@@ -1,4 +1,5 @@
 import { OrganizerAttendance } from "@/components/organizer-attendance";
+import { AdminDataUnavailable } from "@/components/admin-data-unavailable";
 import { filterAttendanceReadyActivities } from "@/lib/organizer-pipeline";
 import { loadOrganizerAttendanceWorkspace } from "@/lib/server/attendance";
 import { isApiMode, requireRole } from "@/lib/server/session";
@@ -16,7 +17,7 @@ export default async function OrganizerAttendancePage({
   await requireRole("organizer");
   const api = isApiMode();
   if (!api) {
-    return <OrganizerAttendance />;
+    return <AdminDataUnavailable title="Điểm danh & kết quả" />;
   }
 
   const params = await searchParams;

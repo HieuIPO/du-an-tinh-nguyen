@@ -56,7 +56,13 @@ export function evaluateActivityRegistrationState(input: {
   }
 
   if (input.activity.status !== "open") {
-    return { kind: "unavailable", message: "Hoạt động hiện không nhận đăng ký." };
+    return {
+      kind: "unavailable",
+      message:
+        input.activity.status === "cancelled"
+          ? "Hoạt động này đã bị Ban tổ chức hủy nên không còn mở đăng ký."
+          : "Hoạt động hiện không nhận đăng ký.",
+    };
   }
 
   const deadlineMs = Date.parse(input.activity.registrationDeadline);

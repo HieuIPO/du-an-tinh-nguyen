@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Activity } from "@/types/domain";
+import { withMetadataLock } from "@/lib/deletion-metadata";
 
 const MAX_BYTES = 3 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -87,11 +88,17 @@ export async function saveCoverImage(
   const filename = `${randomUUID()}.${checked.ext}`;
   await writeFile(path.join(dir, filename), checked.buffer);
 
-  const index = await readIndex();
-  index[activityId.toLowerCase()] = `/api/uploads/activity-cover/${filename}`;
-  await writeFile(indexPath(), JSON.stringify(index, null, 2), "utf8");
+  const url = `/api/uploads/activity-cover/${filename}`;
+  await withMetadataLock(indexPath(), async () => {
+    const index = await readIndex();
+    index[activityId.toLowerCase()] = url;
+    await writeFile(indexPath(), JSON.stringify(index, null, 2), "utf8");
+  });
+  return { ok: true, url };
+}
 
-  return { ok: true, url: index[activityId.toLowerCase()] };
+export async function readCoverMap(): Promise<Record<string, string>> {
+  return readIndex();
 }
 
 export async function attachCover(activity: Activity): Promise<Activity> {

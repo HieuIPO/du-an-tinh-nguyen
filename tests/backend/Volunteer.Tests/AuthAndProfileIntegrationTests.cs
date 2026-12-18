@@ -13,7 +13,7 @@ public sealed class AuthAndProfileIntegrationTests
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [Fact]
-    public async Task RegisterStudent_ValidRequest_Returns201WithoutTokens_AndDuplicateReturns409()
+    public async Task RegisterStudent_SelfRegistrationClosed_Returns403Forbidden()
     {
         await using var factory = new VolunteerWebApplicationFactory();
         using var client = factory.CreateClient();
@@ -25,39 +25,7 @@ public sealed class AuthAndProfileIntegrationTests
             "MatKhau123");
 
         var createResponse = await client.PostAsJsonAsync("/api/v1/auth/register", request);
-        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
-
-        var bodyJson = await createResponse.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("accessToken", bodyJson, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("refreshToken", bodyJson, StringComparison.OrdinalIgnoreCase);
-
-        var createdUser = JsonSerializer.Deserialize<RegisteredUserResponse>(bodyJson, JsonOptions);
-        Assert.NotNull(createdUser);
-        Assert.Equal("student", createdUser.Role);
-        Assert.Equal("SV20269999", createdUser.StudentCode);
-
-        var duplicateEmailResponse = await client.PostAsJsonAsync("/api/v1/auth/register",
-            request with { StudentCode = "SV20268888", Email = "HAU.SV@EXAMPLE.EDU.VN" });
-        Assert.Equal(HttpStatusCode.Conflict, duplicateEmailResponse.StatusCode);
-
-        var duplicateCodeResponse = await client.PostAsJsonAsync("/api/v1/auth/register",
-            request with { StudentCode = "sv20269999", Email = "other.sv@example.edu.vn" });
-        Assert.Equal(HttpStatusCode.Conflict, duplicateCodeResponse.StatusCode);
-    }
-
-    [Fact]
-    public async Task RegisterStudent_InvalidFields_Returns400ProblemDetails()
-    {
-        await using var factory = new VolunteerWebApplicationFactory();
-        using var client = factory.CreateClient();
-
-        var invalidCodeResponse = await client.PostAsJsonAsync("/api/v1/auth/register",
-            new RegisterStudentRequest("Sinh Vien", "SV-01", "valid@example.edu.vn", "Password123"));
-        Assert.Equal(HttpStatusCode.BadRequest, invalidCodeResponse.StatusCode);
-
-        var shortPasswordResponse = await client.PostAsJsonAsync("/api/v1/auth/register",
-            new RegisterStudentRequest("Sinh Vien", "SV202601", "valid2@example.edu.vn", "1234567"));
-        Assert.Equal(HttpStatusCode.BadRequest, shortPasswordResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, createResponse.StatusCode);
     }
 
     [Fact]
@@ -156,15 +124,17 @@ public sealed class AuthAndProfileIntegrationTests
         await using var factory = new VolunteerWebApplicationFactory();
         using var client = factory.CreateClient();
 
-        await client.PostAsJsonAsync("/api/v1/auth/register",
-            new RegisterStudentRequest("Trần Văn Bảo", "SV20267777", "bao.sv@example.edu.vn", "OldPass123"));
+        await factory.SeedStudentAsync("Trần Văn Bảo", "SV20267777", "bao.sv@example.edu.vn", "OldPass123");
 
         var tokens = await LoginAsync(client, "bao.sv@example.edu.vn", "OldPass123");
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
 
         var changeResponse = await client.PostAsJsonAsync("/api/v1/auth/change-password",
             new ChangePasswordRequest("OldPass123", "NewPass456"));
-        Assert.Equal(HttpStatusCode.NoContent, changeResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, changeResponse.StatusCode);
+        var updatedTokens = await changeResponse.Content.ReadFromJsonAsync<AuthTokensResponse>(JsonOptions);
+        Assert.NotNull(updatedTokens);
+        Assert.False(updatedTokens.MustChangePassword);
 
         // Refresh token cũ phải bị thu hồi ngay sau khi đổi mật khẩu.
         var refreshAfterChange = await client.PostAsJsonAsync("/api/v1/auth/refresh",

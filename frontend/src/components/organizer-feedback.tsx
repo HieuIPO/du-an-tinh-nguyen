@@ -6,13 +6,10 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CalendarDays,
-  ChevronLeft,
-  ChevronRight,
   MessageSquareText,
   Star,
   UserRound,
 } from "lucide-react";
-import { activities } from "@/data/mock";
 import type { Activity } from "@/types/domain";
 
 type FeedbackItem = {
@@ -21,88 +18,6 @@ type FeedbackItem = {
   rating: number;
   comment: string;
   date: string;
-};
-
-const feedbackByActivity: Record<string, { total: number; avg: string; items: FeedbackItem[] }> = {
-  "chu-nhat-xanh": {
-    total: 24,
-    avg: "4,8 / 5",
-    items: [
-      {
-        name: "Nguyễn Hoàng Nam",
-        code: "22110001",
-        rating: 5,
-        comment: "Hoạt động rất ý nghĩa, tổ chức rất chu đáo ạ!",
-        date: "23/03/2025 10:24",
-      },
-      {
-        name: "Trần Thị Ngọc Ánh",
-        code: "22110027",
-        rating: 5,
-        comment: "Em học hỏi được nhiều, mong có thêm các buổi tương tự.",
-        date: "23/03/2025 09:58",
-      },
-      {
-        name: "Lê Minh Đức",
-        code: "22110045",
-        rating: 4,
-        comment: "Nên chuẩn bị thêm dụng cụ nhặt rác ở khu vực xa hơn.",
-        date: "22/03/2025 21:07",
-      },
-      {
-        name: "Phạm Quỳnh Như",
-        code: "22110063",
-        rating: 5,
-        comment: "Không khí rất vui và gắn kết. Cảm ơn BTC!",
-        date: "22/03/2025 20:11",
-      },
-      {
-        name: "Đỗ Thành Đạt",
-        code: "22110078",
-        rating: 4,
-        comment: "Thời gian hơi ngắn, mong lần sau kéo dài hơn một chút.",
-        date: "22/03/2025 19:36",
-      },
-    ],
-  },
-  "hien-mau": {
-    total: 18,
-    avg: "4,9 / 5",
-    items: [
-      {
-        name: "Võ Thị Thanh Trúc",
-        code: "22110089",
-        rating: 5,
-        comment: "Khâu hướng dẫn và tiếp nước cho người hiến máu rất chu đáo.",
-        date: "18/12/2026 11:20",
-      },
-      {
-        name: "Huỳnh Gia Khánh",
-        code: "22110033",
-        rating: 5,
-        comment: "Đội ngũ điều phối nhanh nhẹn, không phải chờ lâu.",
-        date: "18/12/2026 10:45",
-      },
-    ],
-  },
-  "tiep-suc": {
-    total: 0,
-    avg: "– / 5",
-    items: [],
-  },
-  "trong-cay": {
-    total: 12,
-    avg: "4,7 / 5",
-    items: [
-      {
-        name: "Nguyễn Thảo Vy",
-        code: "22110092",
-        rating: 5,
-        comment: "Buổi trồng cây rất vui, được hướng dẫn kỹ thuật chăm sóc cây tận tình.",
-        date: "24/11/2026 09:15",
-      },
-    ],
-  },
 };
 
 function TitleSparkle() {
@@ -133,7 +48,7 @@ function StarRow({ rating }: { rating: number }) {
 }
 
 export function OrganizerFeedback({
-  apiMode = false,
+  apiMode = true,
   apiActivities,
   apiSelectedId,
   apiFeedback,
@@ -144,10 +59,8 @@ export function OrganizerFeedback({
   apiFeedback?: { total: number; avg: string; items: FeedbackItem[] };
 }) {
   const router = useRouter();
-  const activityPool = apiMode ? (apiActivities ?? []) : activities;
+  const activityPool = apiActivities ?? [];
   const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0]?.id || "");
-  const [pageSize, setPageSize] = useState("10");
-  const [currentPage, setCurrentPage] = useState(1);
 
   if (apiMode && activityPool.length === 0) {
     return (
@@ -175,9 +88,7 @@ export function OrganizerFeedback({
     );
   }
 
-  const data = apiMode && apiFeedback
-    ? apiFeedback
-    : (feedbackByActivity[activityId] ?? { total: 0, avg: "– / 5", items: [] });
+  const data = apiFeedback ?? { total: 0, avg: "– / 5", items: [] };
 
   return (
     <div className="fb-page">
@@ -205,7 +116,6 @@ export function OrganizerFeedback({
               onChange={(e) => {
                 const nextId = e.target.value;
                 setActivityId(nextId);
-                setCurrentPage(1);
                 if (apiMode) {
                   router.push(`/ban-to-chuc/phan-hoi?activity=${nextId}`);
                 }
@@ -236,7 +146,7 @@ export function OrganizerFeedback({
               <Star size={20} fill="#f59e0b" stroke="#f59e0b" />
             </span>
             <div>
-              <span>Đánh giá TB</span>
+              <span>Đánh giá TB trang hiện tại</span>
               <strong>{data.avg}</strong>
             </div>
           </article>
@@ -316,37 +226,7 @@ export function OrganizerFeedback({
             ))}
           </div>
 
-          <div className="fb-pagination">
-            <div className="fb-page-size">
-              <span>Hiển thị</span>
-              <select aria-label="Số dòng hiển thị" value={pageSize} onChange={(e) => setPageSize(e.target.value)}>
-                <option value="10">10</option>
-                <option value="20">20</option>
-              </select>
-              <span>
-                1 – {data.items.length} / {data.total}
-              </span>
-            </div>
-
-            <div className="fb-page-nums">
-              <button type="button" aria-label="Trang trước" onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}>
-                <ChevronLeft size={15} aria-hidden="true" />
-              </button>
-              {[1, 2, 3].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  className={currentPage === n ? "is-active" : undefined}
-                  onClick={() => setCurrentPage(n)}
-                >
-                  {n}
-                </button>
-              ))}
-              <button type="button" aria-label="Trang sau" onClick={() => setCurrentPage((p) => Math.min(3, p + 1))}>
-                <ChevronRight size={15} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
+          <p className="fb-pagination">Đang hiển thị {data.items.length} phản hồi của trang dữ liệu hiện tại (tổng {data.total} phản hồi).</p>
         </>
       )}
     </div>

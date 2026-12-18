@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { changeRegistration, registerForActivity, type WorkflowResult } from "@/app/(portal)/workflow-actions";
 
@@ -56,12 +56,31 @@ export function RegistrationDecision({
   registrationId,
   status,
   label,
+  requireReason = false,
 }: {
   registrationId: string;
   status: "cancelled" | "approved" | "rejected";
   label: string;
+  requireReason?: boolean;
 }) {
   const [state, action] = useActionState(changeRegistration.bind(null, registrationId, status), initial);
+  const [confirming, setConfirming] = useState(false);
+
+  if (status === "cancelled" && !confirming) {
+    return (
+      <div className="decision-form">
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={() => setConfirming(true)}
+        >
+          {label}
+        </button>
+        <Result state={state} />
+      </div>
+    );
+  }
+
   return (
     <form action={action} className="decision-form">
       {status === "rejected" && (
@@ -70,7 +89,42 @@ export function RegistrationDecision({
           <input id={`reason-${registrationId}`} name="reason" minLength={3} maxLength={500} required />
         </>
       )}
-      <Submit fullWidth={false}>{label}</Submit>
+      {status === "cancelled" && (
+        <>
+          {requireReason ? (
+            <>
+              <label htmlFor={`cancel-reason-${registrationId}`}>Lý do hủy đơn đã duyệt</label>
+              <textarea
+                id={`cancel-reason-${registrationId}`}
+                name="reason"
+                rows={2}
+                minLength={5}
+                maxLength={500}
+                required
+                placeholder="Nhập lý do hủy (tối thiểu 5 ký tự)..."
+              />
+              <small className="form-note" style={{ marginTop: 0 }}>
+                Đơn đã duyệt chỉ hủy được khi hoạt động đang mở và còn cách giờ bắt đầu ít nhất 24 giờ.
+              </small>
+            </>
+          ) : (
+            <p className="form-note" style={{ marginTop: 0 }}>
+              Bạn chắc chắn muốn hủy đăng ký này?
+            </p>
+          )}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Submit fullWidth={false}>Xác nhận hủy</Submit>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setConfirming(false)}
+            >
+              Giữ lại
+            </button>
+          </div>
+        </>
+      )}
+      {status !== "cancelled" && <Submit fullWidth={false}>{label}</Submit>}
       <Result state={state} />
     </form>
   );

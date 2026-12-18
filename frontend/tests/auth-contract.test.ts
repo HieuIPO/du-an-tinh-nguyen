@@ -38,7 +38,8 @@ test("mutations accept only exact same-origin browser requests", () => {
 
 test("token response must include nonempty tokens and future expiry", () => {
   const valid = { accessToken: "access", refreshToken: "refresh", expiresAt: "2099-01-01T00:00:00+00:00" };
-  assert.deepEqual(parseAuthTokens(valid), valid);
+  assert.deepEqual(parseAuthTokens(valid), { ...valid, mustChangePassword: false });
+  assert.deepEqual(parseAuthTokens({ ...valid, mustChangePassword: true }), { ...valid, mustChangePassword: true });
   assert.equal(parseAuthTokens({ ...valid, refreshToken: "" }), null);
   assert.equal(parseAuthTokens({ ...valid, expiresAt: "yesterday" }), null);
   assert.equal(parseAuthTokens({ ...valid, expiresAt: "2000-01-01T00:00:00Z" }), null);

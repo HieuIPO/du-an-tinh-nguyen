@@ -5,42 +5,30 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Award,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock3,
   FileSpreadsheet,
-  Loader2,
   UserRound,
   UsersRound,
-  X,
   XCircle,
 } from "lucide-react";
-import { activities } from "@/data/mock";
+import { certificateDownloadName, certificateFileBffPath, certificateIssueBffPath } from "@/lib/certificate-contract";
+import { paginateRows } from "@/lib/organizer-real-data";
+import { isValidGuid } from "@/lib/report-contract";
 import type { Activity } from "@/types/domain";
 
 type ReportRow = {
+  registrationId?: string;
+  certificateId?: string | null;
   name: string;
   code: string;
   qrScanned: boolean;
   confirmedHours: number | null;
   confirmed: boolean;
-};
-
-const reportRows: ReportRow[] = [
-  { name: "Nguyễn Hoàng Nam", code: "22110001", qrScanned: true, confirmedHours: 4, confirmed: true },
-  { name: "Trần Thị Ngọc Ánh", code: "22110027", qrScanned: true, confirmedHours: null, confirmed: false },
-  { name: "Lê Minh Đức", code: "22110045", qrScanned: false, confirmedHours: null, confirmed: false },
-  { name: "Phạm Quỳnh Như", code: "22110063", qrScanned: true, confirmedHours: 4, confirmed: true },
-  { name: "Đỗ Thành Đạt", code: "22110078", qrScanned: true, confirmedHours: null, confirmed: false },
-];
-
-const reportStats: Record<string, { approved: number; attended: number; totalHours: number }> = {
-  "chu-nhat-xanh": { approved: 68, attended: 56, totalHours: 224 },
-  "hien-mau": { approved: 120, attended: 108, totalHours: 432 },
-  "tiep-suc": { approved: 85, attended: 76, totalHours: 1216 },
-  "trong-cay": { approved: 95, attended: 92, totalHours: 368 },
 };
 
 function TitleSparkle() {
@@ -54,7 +42,7 @@ function TitleSparkle() {
 }
 
 export function OrganizerReports({
-  apiMode = false,
+  apiMode = true,
   apiActivities,
   apiSelectedId,
   apiStats,
@@ -67,13 +55,22 @@ export function OrganizerReports({
   apiRows?: ReportRow[];
 }) {
   const router = useRouter();
-  const activityPool = apiMode ? (apiActivities ?? []) : activities;
+  const activityPool = apiActivities ?? [];
   const [activityId, setActivityId] = useState(apiSelectedId || activityPool[0]?.id || "");
-  const [exportState, setExportState] = useState<"idle" | "exporting" | "success" | "error">("idle");
   const [pageSize, setPageSize] = useState("10");
   const [currentPage, setCurrentPage] = useState(1);
+  const [issuedMap, setIssuedMap] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const row of apiRows ?? []) {
+      if (row.registrationId && row.certificateId) initial[row.registrationId] = row.certificateId;
+    }
+    return initial;
+  });
+  const [issuingId, setIssuingId] = useState<string | null>(null);
+  const [bulkIssuing, setBulkIssuing] = useState(false);
+  const [issueError, setIssueError] = useState<string>("");
 
-  if (apiMode && activityPool.length === 0) {
+  if (activityPool.length === 0) {
     return (
       <div className="rep-page">
         <div className="rep-head">
@@ -104,8 +101,58 @@ export function OrganizerReports({
     );
   }
 
-  const stats = apiMode && apiStats ? apiStats : (reportStats[activityId] ?? { approved: 68, attended: 56, totalHours: 224 });
-  const visibleRows = apiMode && apiRows ? apiRows : reportRows;
+  const stats = apiStats ?? { approved: 0, attended: 0, totalHours: 0 };
+  const rows = apiRows ?? [];
+
+  const eligibleUnissued = rows.filter(
+    (r) => r.confirmed && (r.confirmedHours ?? 0) > 0 && r.registrationId && !issuedMap[r.registrationId],
+  );
+
+  async function issueSingle(registrationId: string): Promise<boolean> {
+    if (!isValidGuid(registrationId)) return false;
+    setIssueError("");
+    setIssuingId(registrationId);
+    try {
+      const response = await fetch(certificateIssueBffPath(registrationId), {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: unknown } | null;
+        throw new Error(typeof data?.error === "string" ? data.error : "Không thể cấp phiếu lúc này.");
+      }
+      const meta = (await response.json()) as { id?: unknown };
+      if (typeof meta.id !== "string" || !isValidGuid(meta.id)) {
+        throw new Error("Máy chủ trả mã phiếu không hợp lệ.");
+      }
+      const certId = meta.id;
+      setIssuedMap((prev) => ({ ...prev, [registrationId]: certId }));
+      return true;
+    } catch (err) {
+      setIssueError(err instanceof Error ? err.message : "Không thể cấp phiếu lúc này.");
+      return false;
+    } finally {
+      setIssuingId(null);
+    }
+  }
+
+  async function issueAll() {
+    if (bulkIssuing || eligibleUnissued.length === 0) return;
+    setBulkIssuing(true);
+    setIssueError("");
+    for (const row of eligibleUnissued) {
+      if (row.registrationId) {
+        const ok = await issueSingle(row.registrationId);
+        if (!ok) break;
+      }
+    }
+    setBulkIssuing(false);
+  }
+
+  const pagination = paginateRows(rows, currentPage, Number(pageSize));
+  const visibleRows = pagination.items;
 
   return (
     <div className="rep-page">
@@ -123,25 +170,6 @@ export function OrganizerReports({
           <p>Xem kết quả tổng hợp và xuất file Excel của hoạt động.</p>
         </div>
 
-        {exportState === "error" && (
-          <div className="rep-toast is-error" role="alert">
-            <XCircle size={18} aria-hidden="true" />
-            <span>Không thể xuất Excel. Vui lòng thử lại sau ít phút.</span>
-            <button type="button" aria-label="Đóng thông báo" onClick={() => setExportState("idle")}>
-              <X size={15} aria-hidden="true" />
-            </button>
-          </div>
-        )}
-
-        {exportState === "success" && (
-          <div className="rep-toast is-success" role="status">
-            <CheckCircle2 size={18} aria-hidden="true" />
-            <span>Đã tạo tệp Excel mẫu cho hoạt động đang chọn.</span>
-            <button type="button" aria-label="Đóng thông báo" onClick={() => setExportState("idle")}>
-              <X size={15} aria-hidden="true" />
-            </button>
-          </div>
-        )}
       </div>
 
       <div className="rep-selector-row">
@@ -203,42 +231,26 @@ export function OrganizerReports({
       <div className="rep-export-bar">
         <h2>Kết quả tham gia ({stats.approved})</h2>
         <div className="rep-export-actions">
-          {apiMode ? (
-            <a
-              className="button button-primary rep-export-btn"
-              href={`/ban-to-chuc/bao-cao/export?activityId=${encodeURIComponent(activityId)}`}
-            >
-              <FileSpreadsheet size={16} aria-hidden="true" />
-              Xuất Excel
-            </a>
-          ) : (
+          {eligibleUnissued.length > 0 && (
             <button
               type="button"
-              className="button button-primary rep-export-btn"
-              onClick={() => setExportState("success")}
+              className="button button-secondary rep-export-btn"
+              disabled={bulkIssuing || issuingId !== null}
+              onClick={() => void issueAll()}
             >
-              <FileSpreadsheet size={16} aria-hidden="true" />
-              Xuất Excel
+              <Award size={16} aria-hidden="true" />
+              {bulkIssuing ? "Đang cấp phiếu…" : `Cấp phiếu tất cả (${eligibleUnissued.length})`}
             </button>
           )}
-          <button
-            type="button"
-            className={`rep-state-chip is-loading${exportState === "exporting" ? " is-active" : ""}`}
-            onClick={() => setExportState("exporting")}
-          >
-            <Loader2 size={15} aria-hidden="true" />
-            Đang xuất...
-          </button>
-          <button
-            type="button"
-            className={`rep-state-chip is-error${exportState === "error" ? " is-active" : ""}`}
-            onClick={() => setExportState("error")}
-          >
-            <XCircle size={15} aria-hidden="true" />
-            Xuất thất bại
-          </button>
+          <a className="button button-primary rep-export-btn" href={`/ban-to-chuc/bao-cao/export?activity=${encodeURIComponent(activityId)}`}><FileSpreadsheet size={16} aria-hidden="true" />Xuất Excel</a>
         </div>
       </div>
+
+      {issueError && (
+        <p className="notice" role="alert" style={{ marginBottom: 12 }}>
+          {issueError}
+        </p>
+      )}
 
       <section className="rep-table-card" aria-label="Bảng kết quả tham gia">
         <div className="rep-table-scroll">
@@ -253,6 +265,7 @@ export function OrganizerReports({
                 <th>Trạng thái điểm danh</th>
                 <th>Số giờ xác nhận</th>
                 <th>Trạng thái xác nhận</th>
+                <th>Phiếu xác nhận</th>
               </tr>
             </thead>
             <tbody>
@@ -297,15 +310,47 @@ export function OrganizerReports({
                       </span>
                     )}
                   </td>
+                  <td>
+                    {r.confirmed && (r.confirmedHours ?? 0) > 0 && r.registrationId ? (
+                      issuedMap[r.registrationId] ? (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                          <span className="rep-pill is-green">
+                            <CheckCircle2 size={14} aria-hidden="true" />
+                            Đã cấp phiếu
+                          </span>
+                          <a
+                            className="button button-secondary button-sm"
+                            href={certificateFileBffPath(issuedMap[r.registrationId])}
+                            download={certificateDownloadName(issuedMap[r.registrationId])}
+                          >
+                            Tải PDF
+                          </a>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="button button-primary button-sm"
+                          disabled={bulkIssuing || issuingId === r.registrationId}
+                          onClick={() => void issueSingle(r.registrationId!)}
+                        >
+                          {issuingId === r.registrationId ? "Đang cấp…" : "Cấp phiếu"}
+                        </button>
+                      )
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                 </tr>
               ))}
+              {!visibleRows.length && <tr><td colSpan={7}>Chưa có kết quả tham gia cho hoạt động này.</td></tr>}
             </tbody>
           </table>
         </div>
       </section>
 
       <div className="rep-mobile-list">
-        {visibleRows.slice(0, 2).map((r) => (
+        {!visibleRows.length && <p>Chưa có kết quả tham gia cho hoạt động này.</p>}
+        {visibleRows.map((r) => (
           <article key={r.code} className="rep-mobile-card">
             <div className="rep-mobile-left">
               <span className="rep-avatar" aria-hidden="true">
@@ -334,29 +379,29 @@ export function OrganizerReports({
       <div className="rep-pagination">
         <div className="rep-page-size">
           <span>Hiển thị</span>
-          <select aria-label="Số dòng hiển thị" value={pageSize} onChange={(e) => setPageSize(e.target.value)}>
+          <select aria-label="Số dòng hiển thị" value={pageSize} onChange={(e) => { setPageSize(e.target.value); setCurrentPage(1); }}>
             <option value="10">10</option>
             <option value="20">20</option>
             <option value="50">50</option>
           </select>
-          <span>1 – 10 / {stats.approved}</span>
+          <span>{pagination.from} – {pagination.to} / {rows.length}</span>
         </div>
 
         <div className="rep-page-nums">
-          <button type="button" aria-label="Trang trước" onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}>
+          <button type="button" aria-label="Trang trước" disabled={pagination.page === 1} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}>
             <ChevronLeft size={15} aria-hidden="true" />
           </button>
-          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+          {Array.from({ length: pagination.pages }, (_, index) => index + 1).map((n) => (
             <button
               key={n}
               type="button"
-              className={currentPage === n ? "is-active" : undefined}
+              className={pagination.page === n ? "is-active" : undefined}
               onClick={() => setCurrentPage(n)}
             >
               {n}
             </button>
           ))}
-          <button type="button" aria-label="Trang sau" onClick={() => setCurrentPage((p) => Math.min(7, p + 1))}>
+          <button type="button" aria-label="Trang sau" disabled={pagination.page === pagination.pages} onClick={() => setCurrentPage((p) => Math.min(pagination.pages, p + 1))}>
             <ChevronRight size={15} aria-hidden="true" />
           </button>
         </div>

@@ -1,4 +1,5 @@
 import { OrganizerReports } from "@/components/organizer-reports";
+import { AdminDataUnavailable } from "@/components/admin-data-unavailable";
 import { filterReportEligibleActivities } from "@/lib/organizer-pipeline";
 import { listActivities } from "@/lib/server/activities";
 import { fetchBackendJson } from "@/lib/server/api-client";
@@ -15,7 +16,7 @@ export default async function OrganizerReportsPage({
   await requireRole("organizer");
   const api = isApiMode();
   if (!api) {
-    return <OrganizerReports />;
+    return <AdminDataUnavailable title="Báo cáo & Excel" />;
   }
 
   const params = await searchParams;
@@ -42,13 +43,18 @@ export default async function OrganizerReportsPage({
   const token = (await getAccessToken()) ?? "";
   const [detail, registrations] = await Promise.all([
     getOrganizerActivityReport(selectedId),
-    fetchBackendJson<Registration[]>(registrationListPath(selectedId), token).catch(() => [] as Registration[]),
+    fetchBackendJson<Registration[]>(registrationListPath(selectedId), token).catch(() => null),
   ]);
+  if (!detail.report || !registrations) {
+    return <section className="panel" role="alert" style={{ padding: "28px 24px" }}>Không thể tải báo cáo hoặc danh sách sinh viên từ hệ thống. Vui lòng thử lại sau.</section>;
+  }
   const report = detail.report;
 
   const apiRows = registrations
     .filter((r) => r.status === "approved")
     .map((r) => ({
+      registrationId: r.id,
+      certificateId: r.certificateId ?? null,
       name: r.studentName,
       code: r.studentCode ?? r.studentId.slice(0, 8),
       qrScanned: Boolean(r.checkedInAt),
@@ -62,15 +68,7 @@ export default async function OrganizerReportsPage({
       apiMode
       apiActivities={eligibleActivities}
       apiSelectedId={selectedId}
-      apiStats={
-        report
-          ? {
-              approved: report.approvedCount,
-              attended: report.presentCount,
-              totalHours: report.totalHours,
-            }
-          : { approved: 0, attended: 0, totalHours: 0 }
-      }
+      apiStats={{ approved: report.approvedCount, attended: report.presentCount, totalHours: report.totalHours }}
       apiRows={apiRows}
     />
   );

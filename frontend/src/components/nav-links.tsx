@@ -28,11 +28,9 @@ export function NavLinks({ role, primaryOnly = false }: { role: Role; primaryOnl
     const active = item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
     const Icon = navIcons[item.label];
     const displayLabel = role === "organizer" && item.label === "Báo cáo & Excel" ? "Báo cáo" : item.label;
-    const badge = role === "organizer" && item.label === "Duyệt đăng ký" ? 12 : null;
     return <Link key={item.href} href={item.href} className={`nav-link${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
       {Icon && <Icon size={primaryOnly && role === "student" ? 16 : 19} strokeWidth={1.85} aria-hidden="true" />}
       <span>{displayLabel}</span>
-      {badge !== null && <span className="nav-badge">{badge}</span>}
     </Link>;
   })}</>;
 }

@@ -1,4 +1,5 @@
 import { ActivityEditor } from "@/components/activity-editor";
+import { AdminDataUnavailable } from "@/components/admin-data-unavailable";
 import { activityById } from "@/lib/server/activities";
 import { isApiMode, requireRole } from "@/lib/server/session";
 
@@ -9,6 +10,7 @@ export default async function CreateActivityPage({
 }) {
   await requireRole("organizer");
   const api = isApiMode();
+  if (!api) return <AdminDataUnavailable title="Tạo hoạt động" />;
   const params = await searchParams;
   let template = undefined;
 

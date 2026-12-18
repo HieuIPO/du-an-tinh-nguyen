@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using Volunteer.Application.Abstractions;
+using Volunteer.Domain.Entities;
 using Volunteer.Infrastructure.Persistence;
 
 namespace Volunteer.Tests;
@@ -54,6 +55,46 @@ public sealed class RecordingNotificationService : INotificationService
     }
 }
 
+public sealed record RecordedEmail(string Kind, string ToEmail, string FullName, string LoginIdentifier, string TemporaryPassword);
+
+public sealed class RecordingEmailService : IEmailService
+{
+    public ConcurrentQueue<RecordedEmail> SentEmails { get; } = [];
+    public Func<string, bool>? ShouldFailForEmail { get; set; }
+
+    public Task SendInitialPasswordEmailAsync(
+        string toEmail,
+        string fullName,
+        string studentCode,
+        string temporaryPassword,
+        CancellationToken cancellationToken = default)
+    {
+        if (ShouldFailForEmail?.Invoke(toEmail) == true)
+        {
+            throw new InvalidOperationException("Simulated SMTP failure.");
+        }
+
+        SentEmails.Enqueue(new RecordedEmail("initial", toEmail, fullName, studentCode, temporaryPassword));
+        return Task.CompletedTask;
+    }
+
+    public Task SendPasswordResetEmailAsync(
+        string toEmail,
+        string fullName,
+        string loginIdentifier,
+        string temporaryPassword,
+        CancellationToken cancellationToken = default)
+    {
+        if (ShouldFailForEmail?.Invoke(toEmail) == true)
+        {
+            throw new InvalidOperationException("Simulated SMTP failure.");
+        }
+
+        SentEmails.Enqueue(new RecordedEmail("reset", toEmail, fullName, loginIdentifier, temporaryPassword));
+        return Task.CompletedTask;
+    }
+}
+
 public sealed class VolunteerWebApplicationFactory(
     bool seedWithVolunteerSeeder = false,
     bool useRealNotifications = false) : WebApplicationFactory<Program>
@@ -66,6 +107,7 @@ public sealed class VolunteerWebApplicationFactory(
 
     public ControllableDateTimeProvider Clock { get; } = new();
     public RecordingNotificationService Notifications { get; } = new();
+    public RecordingEmailService Emails { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -98,7 +140,38 @@ public sealed class VolunteerWebApplicationFactory(
                 services.RemoveAll<INotificationService>();
                 services.AddSingleton<INotificationService>(Notifications);
             }
+
+            services.RemoveAll<IEmailService>();
+            services.AddSingleton<IEmailService>(Emails);
         });
+    }
+
+    public async Task<User> SeedStudentAsync(
+        string fullName,
+        string studentCode,
+        string email,
+        string password,
+        bool mustChangePassword = false)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+        var now = Clock.UtcNow;
+
+        var student = User.CreateStudent(fullName, email, studentCode, "pending", now, mustChangePassword: mustChangePassword);
+        var hash = hasher.HashPassword(student, password);
+        if (mustChangePassword)
+        {
+            student.SetTemporaryPassword(hash, now);
+        }
+        else
+        {
+            student.CompletePasswordChange(hash, now);
+        }
+
+        await db.Users.AddAsync(student);
+        await db.SaveChangesAsync();
+        return student;
     }
 
     public static string CreateJwtToken(Guid userId, string role, Guid? organizationId = null)

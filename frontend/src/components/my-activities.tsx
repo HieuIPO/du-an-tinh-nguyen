@@ -76,9 +76,11 @@ function MyCategoryPill({ category }: { category: string }) {
 export function MyActivities({
   apiMode = false,
   apiRegistrations = [],
+  coverByActivityId = {},
 }: {
   apiMode?: boolean;
   apiRegistrations?: Registration[];
+  coverByActivityId?: Record<string, string>;
 }) {
   const [activeId, setActiveId] = useState<(typeof groups)[number]["id"]>("sap-dien-ra");
 
@@ -98,6 +100,8 @@ export function MyActivities({
         },
         {
           ...groups[2],
+          title: "Đã hủy / Từ chối",
+          description: "Các đăng ký đã hủy hoặc không được ban tổ chức duyệt.",
           count: apiRegistrations.filter((r) => r.status === "rejected" || r.status === "cancelled").length,
           activities: [] as Activity[],
           registrations: apiRegistrations.filter((r) => r.status === "rejected" || r.status === "cancelled"),
@@ -178,9 +182,17 @@ export function MyActivities({
                     <p>Chưa có hoạt động nào trong nhóm này.</p>
                   </div>
                 ) : (
-                  g.registrations.map((reg) => (
+                  g.registrations.map((reg) => {
+                    const coverUrl = coverByActivityId[reg.activityId.toLowerCase()];
+                    return (
                     <article key={reg.id} className={`my-row${isUpcoming ? " is-upcoming" : ""}`}>
-                      <Image src="/volunteer/banner.jpg" width={192} height={114} alt={reg.activityTitle} />
+                      <Image
+                        src={coverUrl || "/volunteer/banner.jpg"}
+                        unoptimized={Boolean(coverUrl)}
+                        width={192}
+                        height={114}
+                        alt={reg.activityTitle}
+                      />
                       <div className="my-row-main">
                         <MyCategoryPill category="Môi trường" />
                         <h3>
@@ -204,15 +216,21 @@ export function MyActivities({
                             Điểm danh QR
                           </Link>
                         )}
-                        {(isUpcoming || isPending) && (
-                          <RegistrationDecision registrationId={reg.id} status="cancelled" label="Hủy đăng ký" />
+                        {(isPending || (isUpcoming && reg.attendanceStatus === "unmarked" && !reg.checkedInAt && reg.recordedHours === null)) && (
+                          <RegistrationDecision
+                            registrationId={reg.id}
+                            status="cancelled"
+                            label="Hủy đăng ký"
+                            requireReason={isUpcoming}
+                          />
                         )}
                         <Link className="text-link" href={`/sinh-vien/hoat-dong/${reg.activityId}`}>
                           Xem chi tiết <ArrowRight size={15} aria-hidden="true" />
                         </Link>
                       </div>
                     </article>
-                  ))
+                    );
+                  })
                 )
               ) : (
                 g.activities.map((a) => (

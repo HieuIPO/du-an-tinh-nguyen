@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { changeActivityStatus } from "@/app/(portal)/activity-management-actions";
 import { allowedActivityTransitions } from "@/lib/activity-input";
+import { ActivityDeleteDialog } from "./activity-delete-dialog";
 import type { ActivityStatus } from "@/types/domain";
 
 export function ActivityRowActions({
@@ -21,6 +22,8 @@ export function ActivityRowActions({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
@@ -81,6 +84,7 @@ export function ActivityRowActions({
   return (
     <div className="mgmt-menu-wrap" ref={wrapRef}>
       <button
+        ref={triggerRef}
         type="button"
         className="mgmt-dots-btn"
         aria-label="Mở menu thao tác"
@@ -170,6 +174,12 @@ export function ActivityRowActions({
             </>
           )}
 
+          {apiMode && (status === "draft" || status === "cancelled") && <>
+            <div className="mgmt-dropdown-divider" role="separator" />
+            <button type="button" role="menuitem" className="mgmt-dropdown-item is-danger" onClick={() => { setOpen(false); setDeleteOpen(true); }}>
+              <Trash2 size={14} aria-hidden="true" /> Xóa vĩnh viễn
+            </button>
+          </>}
           {error && (
             <p className="mgmt-row-error" role="alert" style={{ padding: "4px 10px 6px" }}>
               {error}
@@ -177,6 +187,7 @@ export function ActivityRowActions({
           )}
         </div>
       )}
+      {deleteOpen && <ActivityDeleteDialog id={activityId} status={status} onClose={() => { setDeleteOpen(false); triggerRef.current?.focus(); }} />}
     </div>
   );
 }

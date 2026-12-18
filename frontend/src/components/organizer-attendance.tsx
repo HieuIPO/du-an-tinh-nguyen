@@ -14,6 +14,7 @@ import type {
   AttendanceSessionSummary,
 } from "@/lib/attendance-contract";
 import { buildQrSvgPath, generateQrMatrix } from "@/lib/attendance-qr";
+import { evaluateFinalizationReadiness } from "@/lib/attendance-rules";
 import { activityStatusLabel } from "@/lib/activity-status";
 import { dateLabel, timeLabel } from "@/lib/ui-format";
 import type { Activity, ActivityStatus, Registration } from "@/types/domain";
@@ -172,6 +173,7 @@ export function OrganizerAttendance({
     apiLoadError ? { type: "error", text: apiLoadError } : null,
   );
   const [pending, startTransition] = useTransition();
+  const [mountNowMs] = useState(() => Date.now());
 
   const isReadOnly =
     !selectedActivity ||
@@ -186,6 +188,22 @@ export function OrganizerAttendance({
 
   const activeSession =
     openedSession && !closedSessionIds.includes(openedSession.sessionId) ? openedSession : null;
+
+  const finalizationReadiness = useMemo(() => {
+    if (!apiMode || !selectedActivity) return null;
+    const effectiveSessions = [
+      ...(apiSessions ?? []).map((s) => ({
+        isOpen: s.isOpen && !closedSessionIds.includes(s.sessionId),
+      })),
+      ...(activeSession ? [{ isOpen: true }] : []),
+    ];
+    return evaluateFinalizationReadiness({
+      activity: { status: selectedActivity.status, startsAt: selectedActivity.startsAt },
+      sessions: effectiveSessions,
+      registrations: apiRegistrations ?? [],
+      nowMs: mountNowMs,
+    });
+  }, [apiMode, selectedActivity, apiSessions, closedSessionIds, activeSession, apiRegistrations, mountNowMs]);
 
   const filtered = rows.filter((r) => {
     if (qrFilter === "scanned" && !r.qrScanned) return false;
@@ -800,6 +818,28 @@ export function OrganizerAttendance({
               </div>
             </div>
 
+            {apiMode && finalizationReadiness && (
+              <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
+                <p style={{ margin: 0, fontSize: 13 }}>
+                  Có mặt: <strong>{finalizationReadiness.counts.present}</strong> · Chưa điểm danh (sẽ ghi nhận Vắng — 0 giờ):{" "}
+                  <strong>{finalizationReadiness.counts.unmarked}</strong>
+                </p>
+                {!finalizationReadiness.canFinalize && (
+                  <div className="editor-feedback-banner is-error" role="alert" style={{ marginTop: 0 }}>
+                    <AlertTriangle size={16} aria-hidden="true" />
+                    <div>
+                      <strong>Chưa thể chốt kết quả:</strong>
+                      <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                        {finalizationReadiness.blockingReasons.map((reason, idx) => (
+                          <li key={idx}>{reason}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <p className="att-modal-question">
               Bạn có chắc chắn muốn kết thúc và chốt kết quả hoạt động &ldquo;{selectedActivity.title}&rdquo; không?
             </p>
@@ -811,7 +851,7 @@ export function OrganizerAttendance({
               <button
                 type="button"
                 className="button button-primary att-modal-submit"
-                disabled={pending}
+                disabled={pending || (apiMode && Boolean(finalizationReadiness && !finalizationReadiness.canFinalize))}
                 onClick={handleFinalize}
               >
                 <CheckCircle2 size={16} aria-hidden="true" />

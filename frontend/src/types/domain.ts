@@ -19,8 +19,8 @@ export interface Activity {
   coverImageUrl?: string | null;
   cancelReason?: string | null;
 }
-export interface Registration { id: string; activityId: string; activityTitle: string; studentId: string; studentName: string; studentCode: string | null; status: "pending" | "approved" | "rejected" | "cancelled"; decisionReason: string | null; attendanceStatus: "unmarked" | "present" | "absent"; checkedInAt: string | null; recordedHours: number | null; createdAt: string; updatedAt: string }
-export interface HistorySummary { totalConfirmedHours: number; completedActivitiesCount: number; items: { registrationId: string; activityId: string; activityTitle: string; category: string; startsAt: string; endsAt: string; attendanceStatus: string; recordedHours: number }[] }
+export interface Registration { id: string; activityId: string; activityTitle: string; studentId: string; studentName: string; studentCode: string | null; status: "pending" | "approved" | "rejected" | "cancelled"; decisionReason: string | null; attendanceStatus: "unmarked" | "present" | "absent"; checkedInAt: string | null; recordedHours: number | null; createdAt: string; updatedAt: string; certificateId?: string | null }
+export interface HistorySummary { totalConfirmedHours: number; completedActivitiesCount: number; items: { registrationId: string; activityId: string; activityTitle: string; category: string; startsAt: string; endsAt: string; attendanceStatus: string; recordedHours: number; certificateId?: string | null }[] }
 export interface MyProfile extends SessionUser { email: string; studentCode: string | null; className: string | null; faculty: string | null; phoneNumber: string | null }
 export interface PagedResult<T> { items: T[]; page: number; pageSize: number; totalCount: number }
 export interface ProblemDetails { title?: string; detail?: string; status?: number; traceId?: string }

@@ -99,14 +99,6 @@ public sealed class FinalizationService(
             }
 
             var utcNow = dateTimeProvider.UtcNow;
-            if (utcNow < activity.StartsAt)
-            {
-                return Result<FinalizeActivityResponse>.Failure(
-                    ErrorKind.Conflict,
-                    "Hoạt động chưa bắt đầu.",
-                    "Chỉ được chốt kết quả khi hoạt động đã bắt đầu diễn ra.");
-            }
-
             var unclosedSessions = await sessionRepository.GetUnclosedByActivityIdAsync(activityId, ct);
             if (unclosedSessions.Any(s => s.IsOpen(utcNow)))
             {
@@ -130,7 +122,17 @@ public sealed class FinalizationService(
                     "Vui lòng duyệt hoặc từ chối toàn bộ đơn đang chờ duyệt trước khi chốt kết quả.");
             }
 
+            var allSessions = await sessionRepository.GetByActivityIdAsync(activityId, ct);
             var approvedRegistrations = await registrationRepository.GetApprovedByActivityIdAsync(activityId, ct);
+            var hasConductedAttendance = allSessions.Any(s => !s.IsOpen(utcNow))
+                || approvedRegistrations.Any(r => r.AttendanceStatus != AttendanceStatus.Unmarked);
+            if (utcNow < activity.StartsAt && !hasConductedAttendance)
+            {
+                return Result<FinalizeActivityResponse>.Failure(
+                    ErrorKind.Conflict,
+                    "Hoạt động chưa bắt đầu.",
+                    "Chỉ được chốt kết quả khi hoạt động đã bắt đầu diễn ra hoặc đã hoàn thành điểm danh.");
+            }
             var approvedLookup = approvedRegistrations.ToDictionary(r => r.Id);
 
             foreach (var regId in overrides.Keys)

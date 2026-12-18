@@ -63,13 +63,23 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
 
     [HttpPost("change-password")]
     [Authorize]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<AuthTokensResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult> ChangePassword(
+    public async Task<ActionResult<AuthTokensResponse>> ChangePassword(
         [FromBody] ChangePasswordRequest request,
         CancellationToken cancellationToken)
-        => this.ToNoContentOrProblem(await authService.ChangePasswordAsync(request, cancellationToken));
+        => this.ToActionResult(await authService.ChangePasswordAsync(request, cancellationToken));
+
+    [HttpPost("forgot-password")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    [ProducesResponseType<ForgotPasswordResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ForgotPasswordResponse>> ForgotPassword(
+        [FromBody] ForgotPasswordRequest request,
+        CancellationToken cancellationToken)
+        => this.ToActionResult(await authService.ForgotPasswordAsync(request, cancellationToken));
 
     [HttpGet("me")]
     [Authorize]

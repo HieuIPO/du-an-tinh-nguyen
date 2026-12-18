@@ -86,9 +86,13 @@ public sealed class ActivityRegistration : BaseEntity
         Touch(utcNow);
     }
 
-    public void Cancel(DateTimeOffset utcNow)
+    public void Cancel(DateTimeOffset utcNow, string? reason = null)
     {
         Status = RegistrationStatus.Cancelled;
+        if (!string.IsNullOrWhiteSpace(reason))
+        {
+            DecisionReason = reason.Trim();
+        }
         CancelledAt = utcNow;
         Touch(utcNow);
     }

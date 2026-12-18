@@ -1,4 +1,5 @@
 import { Approvals } from "@/components/approvals";
+import { AdminDataUnavailable } from "@/components/admin-data-unavailable";
 import { filterApprovalEligibleActivities } from "@/lib/organizer-pipeline";
 import { listActivities } from "@/lib/server/activities";
 import { fetchBackendJson } from "@/lib/server/api-client";
@@ -17,15 +18,7 @@ export default async function ReviewRegistrations({
   const search = typeof params.q === "string" ? params.q.slice(0, 100).trim() : "";
   const status = typeof params.status === "string" ? params.status : "pending";
 
-  if (!api) {
-    return (
-      <Approvals
-        search={search}
-        status={status}
-        id={typeof params.activity === "string" ? params.activity : undefined}
-      />
-    );
-  }
+  if (!api) return <AdminDataUnavailable title="Duyệt đăng ký" />;
 
   const activitiesResult = await listActivities("organizer", { page: 1, pageSize: 50 });
   const eligibleActivities = filterApprovalEligibleActivities(activitiesResult.items);

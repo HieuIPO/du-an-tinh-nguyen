@@ -19,6 +19,33 @@ export default async function Detail({ params }: { params: Promise<{ id: string 
     detail = await loadStudentActivityDetail(id);
   } catch (error) {
     if (error instanceof BackendError && error.status === 404) notFound();
+    if (error instanceof BackendError && error.status === 403) {
+      return (
+        <div className="detail-page">
+          <Link className="back-link" href="/sinh-vien/dang-ky">
+            <ArrowLeft size={17} />
+            Quay lại hoạt động của tôi
+          </Link>
+          <section className="detail-note" role="status">
+            <h2>
+              <Info size={22} />
+              Hoạt động hiện không khả dụng
+            </h2>
+            <p>
+              Hoạt động này chưa được công bố hoặc bạn không có quyền xem chi tiết tại thời điểm hiện tại.
+            </p>
+            <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", marginTop: "16px" }}>
+              <Link className="button button-primary" href="/sinh-vien/dang-ky">
+                Quay lại hoạt động của tôi
+              </Link>
+              <Link className="button button-secondary" href="/sinh-vien/hoat-dong">
+                Khám phá hoạt động khác
+              </Link>
+            </div>
+          </section>
+        </div>
+      );
+    }
     throw error;
   }
   const a = detail.activity;
@@ -42,8 +69,21 @@ export default async function Detail({ params }: { params: Promise<{ id: string 
     ? parsedDescription.notes
     : DEFAULT_ACTIVITY_SECTIONS.notes;
 
+  const cancelReason = a.cancelReason?.trim() || "";
+  const cancelledRegistrationReason =
+    detail.registration?.status === "cancelled"
+      ? detail.registration.decisionReason?.trim() || ""
+      : "";
+
   return <div className="detail-page"><Link className="back-link" href="/sinh-vien/hoat-dong"><ArrowLeft size={17} />Quay lại danh sách hoạt động</Link>
     <div className="detail-grid"><article className="detail-primary"><div className="detail-title"><Category name={a.category} /><h1>{a.title}</h1><p><UsersRound size={18} />{a.organizationName}</p></div>
+      {a.status === "cancelled" && (
+        <section className="detail-note" role="status">
+          <h2><Info size={22} />Hoạt động đã bị hủy</h2>
+          <p>Hoạt động này đã bị Ban tổ chức hủy.</p>
+          {cancelReason && <p>Lý do hủy: {cancelReason}</p>}
+        </section>
+      )}
       <ActivityImage activity={a} className="detail-cover" priority />
       <section className="detail-section"><h2><ClipboardList size={22} />Giới thiệu</h2><p>{parsedDescription.summary || a.description}</p></section>
       {taskItems.length > 0 && (
@@ -66,10 +106,21 @@ export default async function Detail({ params }: { params: Promise<{ id: string 
           <Link className="button button-secondary full-width" href="/sinh-vien/dang-ky">Xem đơn đăng ký của tôi</Link>
         </div>
       ) : (
-        <>
+        <div className="form-stack">
+          {detail.registration?.status === "cancelled" && (
+            <>
+              <p role="status">Trạng thái đăng ký của bạn: <strong>Đã hủy</strong></p>
+              {cancelledRegistrationReason && (
+                <p className="form-note">Lý do / ghi chú: {cancelledRegistrationReason}</p>
+              )}
+            </>
+          )}
           <button className="button button-primary full-width" disabled>Đăng ký tham gia</button>
           <p className="demo-note"><Info size={17} />{registrationUi.message}</p>
-        </>
+          {detail.registration?.status === "cancelled" && (
+            <Link className="button button-secondary full-width" href="/sinh-vien/dang-ky">Xem đơn đăng ký của tôi</Link>
+          )}
+        </div>
       )}
     </aside></div>
   </div>;

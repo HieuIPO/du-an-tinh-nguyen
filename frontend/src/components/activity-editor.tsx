@@ -4,7 +4,7 @@ import { useActionState, useEffect, useMemo, useRef, useState, useTransition } f
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, ImagePlus, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, ImagePlus, Trash2, Upload, X } from "lucide-react";
 import {
   changeActivityStatus,
   saveActivity,
@@ -22,16 +22,16 @@ import {
 import { activityStatusLabel } from "@/lib/activity-status";
 import type { Activity, ActivityStatus } from "@/types/domain";
 
+type ActivityEditorNotice = {
+  type: "success" | "error";
+  text: string;
+};
+
 type ActivityEditorProps = {
   activity?: Activity;
   template?: Activity;
   apiMode?: boolean;
-};
-
-const previewImage: Record<string, string> = {
-  "chu-nhat-xanh": "/volunteer/chu-nhat-xanh.jpg",
-  "hien-mau": "/volunteer/hien-mau.jpg",
-  "tiep-suc": "/volunteer/tiep-suc-mua-thi.jpg",
+  initialNotice?: ActivityEditorNotice | null;
 };
 
 const MAX_COVER_BYTES = 3 * 1024 * 1024;
@@ -52,11 +52,12 @@ function computeAutoEndsAt(startsAtLocal: string, expectedHoursRaw: string): str
   return localDateTimeInVietnam(new Date(endMs).toISOString());
 }
 
-export function ActivityEditor({ activity, template, apiMode = false }: ActivityEditorProps) {
+export function ActivityEditor({ activity, template, apiMode = false, initialNotice = null }: ActivityEditorProps) {
   const router = useRouter();
   const editing = Boolean(activity);
   const seed = activity ?? template;
   const [state, action, pending] = useActionState(saveActivity.bind(null, activity?.id ?? null), initial);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const parsedSeed = useMemo(
@@ -107,10 +108,35 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
     };
   }, [localPreviewUrl]);
 
-  const savedCover =
-    seed?.coverImageUrl ??
-    (seed ? previewImage[seed.id] ?? "/volunteer/banner.jpg" : "/volunteer/banner.jpg");
-  const activePreviewSrc = localPreviewUrl ?? savedCover;
+  const activeNotice = useMemo(() => {
+    if (state.error) {
+      return { key: `err-${state.timestamp ?? state.error}`, type: "error" as const, text: state.error };
+    }
+    if (state.success) {
+      return { key: `ok-${state.timestamp ?? state.success}`, type: "success" as const, text: state.success };
+    }
+    if (initialNotice) {
+      return { key: `init-${initialNotice.type}-${initialNotice.text}`, type: initialNotice.type, text: initialNotice.text };
+    }
+    return null;
+  }, [state.error, state.success, state.timestamp, initialNotice]);
+
+  const visibleNotice = activeNotice && dismissedKey !== activeNotice.key ? activeNotice : null;
+
+  useEffect(() => {
+    if (!initialNotice || typeof window === "undefined") return;
+    if (window.location.search.includes("created=")) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [initialNotice]);
+
+  useEffect(() => {
+    if (!visibleNotice || visibleNotice.type !== "success") return;
+    const timer = window.setTimeout(() => setDismissedKey(visibleNotice.key), 6000);
+    return () => window.clearTimeout(timer);
+  }, [visibleNotice]);
+
+  const activePreviewSrc = localPreviewUrl ?? seed?.coverImageUrl ?? null;
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     setFileError("");
@@ -427,8 +453,18 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
         )}
       </div>
 
-      {apiMode && state.error && <p className="notice" role="alert" style={{ marginTop: 12 }}>{state.error}</p>}
-      {apiMode && state.success && <p className="form-note" role="status" style={{ marginTop: 12 }}>{state.success}</p>}
+      {apiMode && state.error && (
+        <div className="editor-feedback-banner is-error" role="alert">
+          <AlertTriangle size={18} aria-hidden="true" />
+          <span>{state.error}</span>
+        </div>
+      )}
+      {apiMode && state.success && (
+        <div className="editor-feedback-banner is-success" role="status">
+          <CheckCircle2 size={18} aria-hidden="true" />
+          <span>{state.success}</span>
+        </div>
+      )}
 
       <div className="editor-actions">
         {apiMode ? (
@@ -452,6 +488,19 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
 
   return (
     <>
+      {visibleNotice && (
+        <div
+          className={`editor-toast ${visibleNotice.type === "error" ? "is-error" : "is-success"}`}
+          role={visibleNotice.type === "error" ? "alert" : "status"}
+          aria-live={visibleNotice.type === "error" ? "assertive" : "polite"}
+        >
+          {visibleNotice.type === "error" ? <AlertTriangle size={18} aria-hidden="true" /> : <CheckCircle2 size={18} aria-hidden="true" />}
+          <span>{visibleNotice.text}</span>
+          <button type="button" aria-label="Đóng thông báo" onClick={() => setDismissedKey(visibleNotice.key)}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
       <header className="page-heading editor-heading">
         <Link className="text-link editor-back" href="/ban-to-chuc/hoat-dong">← Quay lại danh sách</Link>
         <p className="eyebrow">KHÔNG GIAN BAN TỔ CHỨC {!apiMode && "/ BẢN XEM TRƯỚC"}</p>
@@ -564,16 +613,18 @@ export function ActivityEditor({ activity, template, apiMode = false }: Activity
           {apiMode ? <form action={action}>{formFields}</form> : formFields}
         </section>
         <aside className="panel detail-aside editor-aside" aria-labelledby="editor-preview-title">
-          <div className="editor-preview-image">
-            <Image
-              src={activePreviewSrc}
-              unoptimized={Boolean(localPreviewUrl || seed?.coverImageUrl)}
-              alt="Xem trước ảnh bìa hoạt động"
-              width={960}
-              height={600}
-              sizes="(max-width: 960px) 100vw, 360px"
-            />
-          </div>
+          {activePreviewSrc && (
+            <div className="editor-preview-image">
+              <Image
+                src={activePreviewSrc}
+                unoptimized
+                alt="Xem trước ảnh bìa hoạt động"
+                width={960}
+                height={600}
+                sizes="(max-width: 960px) 100vw, 360px"
+              />
+            </div>
+          )}
           <p className="eyebrow">XEM TRƯỚC HOẠT ĐỘNG</p>
           <h2 id="editor-preview-title">{previewTitle.trim() || "Một hoạt động ý nghĩa bắt đầu từ đây."}</h2>
           <p>{summaryText.trim() || "Điền thông tin bên trái để hoàn thiện bài đăng hoạt động."}</p>

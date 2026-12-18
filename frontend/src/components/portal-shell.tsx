@@ -45,7 +45,7 @@ export function PortalShell({ user, children }: { user: SessionUser; children: R
                 <span>{user.organizationName}</span>
               </div>
               <div className="account-actions">
-                <Link className="icon-action" href={`${prefix}/thong-bao`} aria-label="Thông báo"><Bell size={21} /><span className="notification-dot" /></Link>
+                <Link className="icon-action" href={`${prefix}/thong-bao`} aria-label="Thông báo"><Bell size={21} /></Link>
                 <details className="account-menu"><summary aria-label={`Mở menu tài khoản của ${user.fullName}`}><span className="avatar"><UserRound size={19} /></span><span className="account-name"><strong>{user.fullName}</strong><small>Ban tổ chức</small></span><ChevronDown className="account-chevron" size={15} aria-hidden="true" /></summary><div className="account-dropdown"><Link href={`${prefix}/thong-bao`}><Bell size={17} />Thông báo</Link><form action={signOut}><button type="submit"><LogOut size={17} />{signOutLabel}</button></form></div></details>
               </div>
             </>

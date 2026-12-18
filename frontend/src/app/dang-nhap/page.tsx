@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Eye, Lock, Mail } from "lucide-react";
+import { Eye, Lock, User } from "lucide-react";
 import { enterDemo } from "@/app/actions";
 import { LoginForm } from "@/components/auth-forms";
 import { Brand } from "@/components/brand";
@@ -24,6 +24,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Qu
   const user = await getSession();
   const params = await searchParams;
   const registered = params.registered === "1";
+  const registerClosed = params.registerClosed === "1";
   const signedOutLocal = params.signedout === "local";
 
   return (
@@ -65,6 +66,11 @@ export default async function Login({ searchParams }: { searchParams: Promise<Qu
               Đăng ký tài khoản thành công. Vui lòng đăng nhập để tiếp tục.
             </p>
           )}
+          {registerClosed && (
+            <p className="auth-role-info" role="status">
+              Tài khoản sinh viên được Ban tổ chức tạo từ danh sách và gửi mật khẩu lần đầu qua email nhà trường.
+            </p>
+          )}
           {signedOutLocal && (
             <p className="notice" role="status">
               Đã đăng xuất trên trình duyệt này.
@@ -102,10 +108,10 @@ export default async function Login({ searchParams }: { searchParams: Promise<Qu
               <legend className="sr-only">Biểu mẫu đăng nhập xem trước, chưa kết nối xác thực</legend>
 
               <div className="auth-field">
-                <label htmlFor="email">Email</label>
+                <label htmlFor="identifier">Mã sinh viên hoặc Email</label>
                 <div className="auth-input-wrap">
-                  <Mail size={16} aria-hidden="true" />
-                  <input id="email" type="email" placeholder="Nhập email của bạn" autoComplete="username" />
+                  <User size={16} aria-hidden="true" />
+                  <input id="identifier" type="text" placeholder="VD: 22110001 hoặc btc.dtn@uni.edu.vn" autoComplete="username" />
                 </div>
               </div>
 
@@ -125,7 +131,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Qu
           )}
 
           <p className="auth-switch">
-            Bạn chưa có tài khoản? <Link href="/dang-ky">Đăng ký sinh viên</Link>
+            Tài khoản sinh viên được Ban tổ chức cấp qua email nhà trường.
           </p>
 
           {demo ? (

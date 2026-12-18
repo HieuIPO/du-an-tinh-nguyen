@@ -1,5 +1,6 @@
 using Volunteer.Application.Abstractions;
 using Volunteer.Application.Common;
+using Volunteer.Application.Features.Certificates;
 using Volunteer.Domain.Entities;
 using Volunteer.Domain.Enums;
 
@@ -21,11 +22,14 @@ public sealed class RegistrationService(
     IUnitOfWork unitOfWork,
     IActivityTransactionRunner transactionRunner,
     INotificationService notificationService,
+    ICertificateRepository certificateRepository,
     ICurrentUser currentUser,
     IDateTimeProvider dateTimeProvider) : IRegistrationService
 {
     private const int MinRejectReasonLength = 3;
+    private const int MinCancelReasonLength = 5;
     private const int MaxRejectReasonLength = 500;
+    private static readonly TimeSpan ApprovedCancelMinimumLeadTime = TimeSpan.FromHours(24);
 
     public async Task<Result<RegistrationResponse>> RegisterAsync(Guid activityId, CancellationToken cancellationToken = default)
     {
@@ -191,20 +195,68 @@ public sealed class RegistrationService(
                     return Result<RegistrationResponse>.Failure(ErrorKind.Conflict, "Không thể hủy đơn.", "Chỉ đơn đang chờ duyệt hoặc đã duyệt mới có thể hủy.");
                 }
 
-                if (registration.AttendanceStatus == AttendanceStatus.Present || registration.CheckedInAt.HasValue)
+                if (registration.AttendanceStatus != AttendanceStatus.Unmarked
+                    || registration.CheckedInAt.HasValue
+                    || registration.RecordedHours.HasValue)
                 {
                     return Result<RegistrationResponse>.Failure(
                         ErrorKind.Conflict,
                         "Không thể hủy đơn.",
-                        "Không thể hủy đăng ký sau khi đã điểm danh có mặt.");
+                        "Không thể hủy đăng ký sau khi đã có dữ liệu điểm danh hoặc giờ tình nguyện.");
                 }
 
-                if (activity.Status is ActivityStatus.Completed or ActivityStatus.Cancelled || utcNow >= activity.RegistrationDeadline)
+                if (activity.Status != ActivityStatus.Open)
                 {
-                    return Result<RegistrationResponse>.Failure(ErrorKind.Conflict, "Đã quá hạn hủy đăng ký.", "Chỉ được phép hủy đăng ký trước thời hạn đăng ký của hoạt động.");
+                    return Result<RegistrationResponse>.Failure(
+                        ErrorKind.Conflict,
+                        "Hoạt động không cho phép hủy.",
+                        "Chỉ được phép hủy đăng ký khi hoạt động đang mở đăng ký.");
                 }
 
-                registration.Cancel(utcNow);
+                if (utcNow >= activity.RegistrationDeadline)
+                {
+                    return Result<RegistrationResponse>.Failure(
+                        ErrorKind.Conflict,
+                        "Đã quá hạn hủy đăng ký.",
+                        "Đã quá hạn đăng ký của hoạt động, không thể hủy đăng ký.");
+                }
+
+                if (utcNow >= activity.StartsAt)
+                {
+                    return Result<RegistrationResponse>.Failure(
+                        ErrorKind.Conflict,
+                        "Hoạt động đã bắt đầu.",
+                        "Hoạt động đã bắt đầu, không thể hủy đăng ký.");
+                }
+
+                var cancelReason = request.Reason?.Trim() ?? string.Empty;
+                if (registration.Status == RegistrationStatus.Approved)
+                {
+                    if (activity.StartsAt - utcNow < ApprovedCancelMinimumLeadTime)
+                    {
+                        return Result<RegistrationResponse>.Failure(
+                            ErrorKind.Conflict,
+                            "Đã quá thời hạn hủy đơn đã duyệt.",
+                            "Đơn đã được duyệt chỉ có thể hủy trước giờ bắt đầu hoạt động ít nhất 24 giờ.");
+                    }
+
+                    if (cancelReason.Length < MinCancelReasonLength || cancelReason.Length > MaxRejectReasonLength)
+                    {
+                        return Result<RegistrationResponse>.Failure(
+                            ErrorKind.Validation,
+                            "Thiếu lý do hủy đăng ký.",
+                            $"Khi hủy đơn đã được duyệt, vui lòng nhập lý do từ {MinCancelReasonLength} đến {MaxRejectReasonLength} ký tự.");
+                    }
+                }
+                else if (cancelReason.Length > MaxRejectReasonLength)
+                {
+                    return Result<RegistrationResponse>.Failure(
+                        ErrorKind.Validation,
+                        "Lý do hủy quá dài.",
+                        $"Lý do hủy không được vượt quá {MaxRejectReasonLength} ký tự.");
+                }
+
+                registration.Cancel(utcNow, string.IsNullOrEmpty(cancelReason) ? null : cancelReason);
                 await unitOfWork.SaveChangesAsync(ct);
 
                 return Result<RegistrationResponse>.Success(MapToResponse(registration, activity.Title, registration.Student));
@@ -285,6 +337,9 @@ public sealed class RegistrationService(
         }
 
         var completedItems = await registrationRepository.GetByStudentIdAsync(studentGuard.Value, onlyCompleted: true, cancellationToken);
+        var certificateIds = await certificateRepository.GetCertificateIdsByRegistrationIdsAsync(
+            completedItems.Select(r => r.Id),
+            cancellationToken);
         var historyItems = completedItems
             .Select(r => new StudentHistoryItemResponse(
                 r.Id.ToString(),
@@ -294,7 +349,8 @@ public sealed class RegistrationService(
                 r.Activity.StartsAt,
                 r.Activity.EndsAt,
                 r.AttendanceStatus.ToWire(),
-                r.RecordedHours ?? 0m))
+                r.RecordedHours ?? 0m,
+                certificateIds.TryGetValue(r.Id, out var certId) ? certId.ToString() : null))
             .ToList();
 
         var totalHours = historyItems.Sum(x => x.RecordedHours);
@@ -319,11 +375,18 @@ public sealed class RegistrationService(
         }
 
         var items = await registrationRepository.GetByActivityIdAsync(activityId, cancellationToken);
-        var mapped = items.Select(r => MapToResponse(r, activity.Title, r.Student)).ToList();
+        var certificateIds = await certificateRepository.GetCertificateIdsByRegistrationIdsAsync(
+            items.Select(r => r.Id),
+            cancellationToken);
+        var mapped = items.Select(r => MapToResponse(
+            r,
+            activity.Title,
+            r.Student,
+            certificateIds.TryGetValue(r.Id, out var certId) ? certId.ToString() : null)).ToList();
         return Result<IReadOnlyList<RegistrationResponse>>.Success(mapped);
     }
 
-    private static RegistrationResponse MapToResponse(ActivityRegistration r, string activityTitle, User student) => new(
+    private static RegistrationResponse MapToResponse(ActivityRegistration r, string activityTitle, User student, string? certificateId = null) => new(
         r.Id.ToString(),
         r.ActivityId.ToString(),
         activityTitle,
@@ -336,5 +399,6 @@ public sealed class RegistrationService(
         r.CheckedInAt,
         r.RecordedHours,
         r.CreatedAt,
-        r.UpdatedAt);
+        r.UpdatedAt,
+        certificateId);
 }

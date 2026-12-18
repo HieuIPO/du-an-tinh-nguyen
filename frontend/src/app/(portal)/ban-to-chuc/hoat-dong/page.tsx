@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { listActivities } from "@/lib/server/activities";
-import { isDemoMode, requireRole } from "@/lib/server/session";
+import { isApiMode, requireRole } from "@/lib/server/session";
+import { AdminDataUnavailable } from "@/components/admin-data-unavailable";
 import { ActivityTable } from "@/components/activity";
 import type { ActivityStatus } from "@/types/domain";
 
@@ -20,13 +21,13 @@ export default async function Management({
   searchParams: Promise<{ page?: string; status?: string }>;
 }) {
   await requireRole("organizer");
+  if (!isApiMode()) return <AdminDataUnavailable title="Quản lý hoạt động" />;
   const params = await searchParams;
   const page = typeof params.page === "string" && /^[1-9]\d{0,4}$/.test(params.page) ? Number(params.page) : 1;
   const activeStatus =
     typeof params.status === "string" && STATUS_TABS.some((t) => t.key === params.status)
       ? (params.status as "all" | ActivityStatus)
       : "all";
-  const demo = isDemoMode();
   const result = await listActivities("organizer", { page, pageSize: 50 });
 
   const filteredItems =
@@ -56,7 +57,6 @@ export default async function Management({
       <section className="panel">
         <div className="section-heading">
           <h2>Danh sách hoạt động ({filteredItems.length})</h2>
-          {demo && <span className="pill">Dữ liệu mẫu</span>}
         </div>
 
         <nav className="mgmt-status-tabs" aria-label="Lọc theo trạng thái hoạt động">
@@ -76,8 +76,8 @@ export default async function Management({
           })}
         </nav>
 
-        <ActivityTable items={filteredItems} management apiMode={!demo} />
-        {!demo && result.totalCount > result.pageSize && (
+        <ActivityTable items={filteredItems} management apiMode />
+        {result.totalCount > result.pageSize && (
           <nav aria-label="Phân trang hoạt động" className="pagination">
             {page > 1 && <Link href={`/ban-to-chuc/hoat-dong?page=${page - 1}`}>Trang trước</Link>}
             {page * result.pageSize < result.totalCount && (

@@ -1,0 +1,11 @@
+# Build only application sources; never package local credentials, data or generated output.
+.git
+.env*
+**/.env*
+.next
+**/.next
+node_modules
+**/node_modules
+.uploads
+tests
+*.tsbuildinfo

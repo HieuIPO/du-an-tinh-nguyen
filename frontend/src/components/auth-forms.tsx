@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { Eye, EyeOff, GraduationCap, Info, Lock, Mail, User } from "lucide-react";
-import { login, register, renewSession, type FormResult } from "@/app/actions";
+import { Eye, EyeOff, Lock, User } from "lucide-react";
+import { changePassword, forgotPassword, login, renewSession, type ForgotPasswordResult, type FormResult } from "@/app/actions";
 
 const initial: FormResult = { error: "" };
+const initialForgot: ForgotPasswordResult = { error: "", success: "" };
 
 function Submit({ children, fullWidth = true }: { children: React.ReactNode; fullWidth?: boolean }) {
   const { pending } = useFormStatus();
@@ -26,15 +28,28 @@ export function LoginForm() {
   return (
     <form action={action} className="auth-fields">
       <div className="auth-field">
-        <label htmlFor="email">Email</label>
+        <label htmlFor="identifier">Mã sinh viên hoặc Email</label>
         <div className="auth-input-wrap">
-          <Mail size={16} aria-hidden="true" />
-          <input id="email" name="email" type="email" required maxLength={254} placeholder="Nhập email của bạn" autoComplete="username" />
+          <User size={16} aria-hidden="true" />
+          <input
+            id="identifier"
+            name="identifier"
+            type="text"
+            required
+            maxLength={254}
+            placeholder="VD: 22110001 hoặc btc.dtn@uni.edu.vn"
+            autoComplete="username"
+          />
         </div>
       </div>
 
       <div className="auth-field">
-        <label htmlFor="password">Mật khẩu</label>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+          <label htmlFor="password">Mật khẩu</label>
+          <Link href="/quen-mat-khau" style={{ fontSize: "0.875rem", color: "#2d7a3a", fontWeight: 500 }}>
+            Quên mật khẩu?
+          </Link>
+        </div>
         <div className="auth-input-wrap">
           <Lock size={16} aria-hidden="true" />
           <input id="password" name="password" type={showPassword ? "text" : "password"} required placeholder="Nhập mật khẩu" autoComplete="current-password" />
@@ -61,55 +76,77 @@ export function LoginForm() {
   );
 }
 
-export function RegisterForm() {
-  const [result, action] = useActionState(register, initial);
-  const [showPassword, setShowPassword] = useState(false);
+export function ChangePasswordForm() {
+  const [result, action] = useActionState(changePassword, initial);
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNext, setShowNext] = useState(false);
   return (
     <form action={action} className="auth-fields">
       <div className="auth-field">
-        <label htmlFor="full-name">Họ và tên</label>
-        <div className="auth-input-wrap">
-          <User size={16} aria-hidden="true" />
-          <input id="full-name" name="fullName" type="text" required maxLength={100} autoComplete="name" placeholder="Nguyễn Minh Hiếu" />
-        </div>
-      </div>
-
-      <div className="auth-field">
-        <label htmlFor="student-code">Mã sinh viên</label>
-        <div className="auth-input-wrap">
-          <GraduationCap size={16} aria-hidden="true" />
-          <input id="student-code" name="studentCode" type="text" required maxLength={40} placeholder="SV23001245" />
-        </div>
-      </div>
-
-      <div className="auth-field">
-        <label htmlFor="register-email">Email</label>
-        <div className="auth-input-wrap">
-          <Mail size={16} aria-hidden="true" />
-          <input id="register-email" name="email" type="email" required maxLength={254} autoComplete="email" placeholder="minhhieu@dthu.edu.vn" />
-        </div>
-      </div>
-
-      <div className="auth-field">
-        <label htmlFor="register-password">Mật khẩu</label>
+        <label htmlFor="current-password">Mật khẩu hiện tại (hoặc mật khẩu tạm)</label>
         <div className="auth-input-wrap">
           <Lock size={16} aria-hidden="true" />
-          <input id="register-password" name="password" type={showPassword ? "text" : "password"} required minLength={8} autoComplete="new-password" placeholder="Ít nhất 8 ký tự" />
+          <input
+            id="current-password"
+            name="currentPassword"
+            type={showCurrent ? "text" : "password"}
+            required
+            placeholder="Nhập mật khẩu hiện tại"
+            autoComplete="current-password"
+          />
           <button
             type="button"
             className="auth-eye-btn"
-            aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-            aria-pressed={showPassword}
-            onClick={() => setShowPassword((prev) => !prev)}
+            aria-label={showCurrent ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+            aria-pressed={showCurrent}
+            onClick={() => setShowCurrent((prev) => !prev)}
           >
-            {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+            {showCurrent ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
           </button>
         </div>
       </div>
 
-      <div className="auth-role-info">
-        <Info size={16} aria-hidden="true" />
-        <span>Tài khoản Ban tổ chức được cấp riêng bởi nhà trường/đơn vị.</span>
+      <div className="auth-field">
+        <label htmlFor="new-password">Mật khẩu mới</label>
+        <div className="auth-input-wrap">
+          <Lock size={16} aria-hidden="true" />
+          <input
+            id="new-password"
+            name="newPassword"
+            type={showNext ? "text" : "password"}
+            required
+            minLength={8}
+            maxLength={128}
+            placeholder="Ít nhất 8 ký tự"
+            autoComplete="new-password"
+          />
+          <button
+            type="button"
+            className="auth-eye-btn"
+            aria-label={showNext ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+            aria-pressed={showNext}
+            onClick={() => setShowNext((prev) => !prev)}
+          >
+            {showNext ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+          </button>
+        </div>
+      </div>
+
+      <div className="auth-field">
+        <label htmlFor="confirm-password">Xác nhận mật khẩu mới</label>
+        <div className="auth-input-wrap">
+          <Lock size={16} aria-hidden="true" />
+          <input
+            id="confirm-password"
+            name="confirmPassword"
+            type={showNext ? "text" : "password"}
+            required
+            minLength={8}
+            maxLength={128}
+            placeholder="Nhập lại mật khẩu mới"
+            autoComplete="new-password"
+          />
+        </div>
       </div>
 
       {result.error && (
@@ -118,7 +155,43 @@ export function RegisterForm() {
         </p>
       )}
 
-      <Submit>Đăng ký tài khoản</Submit>
+      <Submit>Cập nhật mật khẩu</Submit>
+    </form>
+  );
+}
+
+export function ForgotPasswordForm() {
+  const [result, action] = useActionState(forgotPassword, initialForgot);
+  return (
+    <form action={action} className="auth-fields">
+      <div className="auth-field">
+        <label htmlFor="forgot-identifier">Mã sinh viên hoặc Email</label>
+        <div className="auth-input-wrap">
+          <User size={16} aria-hidden="true" />
+          <input
+            id="forgot-identifier"
+            name="identifier"
+            type="text"
+            required
+            maxLength={254}
+            placeholder="VD: 22110001 hoặc email@uni.edu.vn"
+            autoComplete="username"
+          />
+        </div>
+      </div>
+
+      {result.error && (
+        <p className="notice" role="alert">
+          {result.error}
+        </p>
+      )}
+      {result.success && (
+        <p className="auth-role-info" role="status">
+          {result.success}
+        </p>
+      )}
+
+      <Submit>Gửi mật khẩu tạm qua email</Submit>
     </form>
   );
 }

@@ -46,5 +46,5 @@ export async function loadStudentActivityDetail(id: string): Promise<{
   ]);
   const targetId = id.toLowerCase();
   const registration = registrations.find(r => r.activityId.toLowerCase() === targetId) ?? null;
-  return { activity: await attachCover(activity), registration, serverNowMs };
+  return { activity: await attachCancelReason(await attachCover(activity)), registration, serverNowMs };
 }

@@ -54,12 +54,23 @@ public sealed class SqlServerIntegrationTests
             var health = await studentClient.GetAsync("/health");
             Assert.Equal(HttpStatusCode.OK, health.StatusCode);
 
-            // 1. Đăng ký + Đăng nhập SV mới trên SQL Server thật
+            // 1. Tự đăng ký bị đóng (403); tạo SV qua DB + Đăng nhập bằng MSSV trên SQL Server thật
             var register = await studentClient.PostAsJsonAsync("/api/v1/auth/register",
                 new RegisterStudentRequest("Sinh Viên SQL", "SVSQL001", "sqltest@example.edu.vn", "SqlPass123"));
-            Assert.Equal(HttpStatusCode.Created, register.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, register.StatusCode);
 
-            var svTokens = await LoginAsync(studentClient, "sqltest@example.edu.vn", "SqlPass123");
+            using (var scope = factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+                var now = DateTimeOffset.UtcNow;
+                var sqlStudent = Volunteer.Domain.Entities.User.CreateStudent("Sinh Viên SQL", "sqltest@example.edu.vn", "SVSQL001", "pending", now);
+                sqlStudent.CompletePasswordChange(hasher.HashPassword(sqlStudent, "SqlPass123"), now);
+                await db.Users.AddAsync(sqlStudent);
+                await db.SaveChangesAsync();
+            }
+
+            var svTokens = await LoginAsync(studentClient, "SVSQL001", "SqlPass123");
             studentClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", svTokens.AccessToken);
 
             var orgTokens = await LoginAsync(orgClient, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
@@ -144,7 +155,7 @@ public sealed class SqlServerIntegrationTests
             orgClient1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", orgTokens1.AccessToken);
             orgClient2.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", orgTokens2.AccessToken);
 
-            // 1. Đăng ký trùng đồng thời cùng Email và cùng Mã SV trên SQL Server thật -> 201 + 409, không 500
+            // 1. Kiểm tra tự đăng ký bị đóng đồng thời không gây 500 trên SQL Server thật
             var dupEmailGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var regEmailTasks = new[]
             {
@@ -164,30 +175,7 @@ public sealed class SqlServerIntegrationTests
             dupEmailGate.SetResult();
             var regEmailResponses = await Task.WhenAll(regEmailTasks);
             Assert.DoesNotContain(regEmailResponses, r => (int)r.StatusCode >= 500);
-            Assert.Single(regEmailResponses, r => r.StatusCode == HttpStatusCode.Created);
-            Assert.Single(regEmailResponses, r => r.StatusCode == HttpStatusCode.Conflict);
-
-            var dupCodeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var regCodeTasks = new[]
-            {
-                Task.Run(async () =>
-                {
-                    await dupCodeGate.Task;
-                    return await client1.PostAsJsonAsync("/api/v1/auth/register",
-                        new RegisterStudentRequest("Code User A", "SVCODE99", "code1@student.uni.edu.vn", "Password123"));
-                }),
-                Task.Run(async () =>
-                {
-                    await dupCodeGate.Task;
-                    return await client2.PostAsJsonAsync("/api/v1/auth/register",
-                        new RegisterStudentRequest("Code User B", "svcode99", "code2@student.uni.edu.vn", "Password123"));
-                })
-            };
-            dupCodeGate.SetResult();
-            var regCodeResponses = await Task.WhenAll(regCodeTasks);
-            Assert.DoesNotContain(regCodeResponses, r => (int)r.StatusCode >= 500);
-            Assert.Single(regCodeResponses, r => r.StatusCode == HttpStatusCode.Created);
-            Assert.Single(regCodeResponses, r => r.StatusCode == HttpStatusCode.Conflict);
+            Assert.All(regEmailResponses, r => Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode));
 
             // 2. Xoay vòng đồng thời cùng 1 refresh token trên SQL Server thật -> tối đa 1 thành công, không 500
             var studentTokens = await LoginAsync(client1, "sv.an@student.uni.edu.vn", "Sv@123456");

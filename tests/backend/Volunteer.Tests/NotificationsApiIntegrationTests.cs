@@ -46,11 +46,8 @@ public sealed class NotificationsApiIntegrationTests
         await AuthenticateAsync(orgClient, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
         await AuthenticateAsync(student1Client, "sinhvien.mau@volunteer.local", "Student@123");
 
-        var register2 = await student2Client.PostAsJsonAsync(
-            "/api/v1/auth/register",
-            new RegisterStudentRequest("Trần Thông Báo", "SV20269901", "sv.notif2@volunteer.local", "Student@123"));
-        Assert.Equal(HttpStatusCode.Created, register2.StatusCode);
-        await AuthenticateAsync(student2Client, "sv.notif2@volunteer.local", "Student@123");
+        await factory.SeedStudentAsync("Trần Thông Báo", "SV20269901", "sv.notif2@volunteer.local", "Student@123");
+        await AuthenticateAsync(student2Client, "SV20269901", "Student@123");
 
         var activityId = DevDataSeeder.SampleOngoingActivityId;
 

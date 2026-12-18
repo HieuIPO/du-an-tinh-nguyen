@@ -57,6 +57,28 @@ test("parseQrCheckInInput parses structured vqr1, JSON payload, and raw token wi
   const parsedRaw = parseQrCheckInInput(`  ${sampleToken}  `, activityId);
   assert.deepEqual(parsedRaw, { ok: true, activityId, qrToken: sampleToken, source: "raw" });
 
+  const sixDigit = "482913";
+  assert.deepEqual(parseQrCheckInInput(` ${sixDigit} `, activityId), {
+    ok: true,
+    activityId,
+    qrToken: sixDigit,
+    source: "raw",
+  });
+  assert.deepEqual(parseQrCheckInInput(encodeQrSessionPayload(activityId, sixDigit)), {
+    ok: true,
+    activityId,
+    qrToken: sixDigit,
+    source: "payload",
+  });
+  assert.deepEqual(parseQrCheckInInput(JSON.stringify({ activityId, qrToken: sixDigit })), {
+    ok: true,
+    activityId,
+    qrToken: sixDigit,
+    source: "payload",
+  });
+  assert.equal(parseQrCheckInInput("12345", activityId).ok, false);
+  assert.equal(parseQrCheckInInput("1234567", activityId).ok, false);
+
   const missingActivity = parseQrCheckInInput(sampleToken, "");
   assert.equal(missingActivity.ok, false);
   if (!missingActivity.ok) assert.equal(missingActivity.error.includes(sampleToken), false);
@@ -173,6 +195,14 @@ test("evaluateFinalizationReadiness checks status, start time, open QR sessions,
   });
   assert.equal(blockedAll.canFinalize, false);
   assert.equal(blockedAll.blockingReasons.length, 4);
+
+  const readyEarlyAfterClosedQr = evaluateFinalizationReadiness({
+    activity: { status: "open", startsAt: futureStart },
+    sessions: [{ isOpen: false }],
+    registrations: [{ status: "approved", attendanceStatus: "present" }],
+    nowMs,
+  });
+  assert.equal(readyEarlyAfterClosedQr.canFinalize, true);
 
   const completed = evaluateFinalizationReadiness({
     activity: { status: "completed", startsAt: pastStart },

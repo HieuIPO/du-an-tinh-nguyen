@@ -13,6 +13,7 @@ import {
   Layers,
   Search,
 } from "lucide-react";
+import { certificateDownloadName, certificateFileBffPath } from "@/lib/certificate-contract";
 import { matchesText } from "@/lib/foundation";
 import type { HistorySummary } from "@/types/domain";
 import { dateLabel, timeLabel } from "@/lib/ui-format";
@@ -21,6 +22,8 @@ type HistoryTab = "completed" | "active" | "cancelled";
 
 type HistoryItem = {
   id: string;
+  registrationId?: string;
+  certificateId?: string | null;
   tab: HistoryTab;
   title: string;
   image: string;
@@ -126,6 +129,8 @@ export function StudentHistory({
   const sourceItems: HistoryItem[] = apiMode && apiSummary
     ? apiSummary.items.map((item) => ({
         id: item.activityId,
+        registrationId: item.registrationId,
+        certificateId: item.certificateId ?? null,
         tab: item.attendanceStatus === "present" ? "completed" : item.attendanceStatus === "absent" ? "cancelled" : "active",
         title: item.activityTitle,
         image: "/volunteer/banner.jpg",
@@ -273,6 +278,7 @@ export function StudentHistory({
                       Giờ đã xác nhận <Info size={14} aria-hidden="true" />
                     </span>
                   </th>
+                  <th>Phản hồi</th>
                 </tr>
               </thead>
               <tbody>
@@ -304,6 +310,32 @@ export function StudentHistory({
                       <span className={`history-hours-pill${item.confirmedHours === null ? " is-pending" : ""}`}>
                         {item.confirmedHours !== null ? `${item.confirmedHours} giờ` : "Chờ xác nhận"}
                       </span>
+                    </td>
+                    <td>
+                      {item.tab === "completed" ? (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                          {(item.confirmedHours ?? 0) > 0 && (
+                            item.certificateId ? (
+                              <a
+                                className="button button-primary button-sm"
+                                href={certificateFileBffPath(item.certificateId)}
+                                download={certificateDownloadName(item.certificateId)}
+                              >
+                                Tải phiếu PDF
+                              </a>
+                            ) : (
+                              <span className="form-note" style={{ margin: 0 }}>
+                                Chờ BTC cấp phiếu
+                              </span>
+                            )
+                          )}
+                          <Link className="button button-secondary button-sm" href={`/sinh-vien/phan-hoi?activity=${item.id}`}>
+                            Gửi phản hồi
+                          </Link>
+                        </div>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -341,6 +373,28 @@ export function StudentHistory({
                     </strong>
                   </span>
                 </div>
+                {item.tab === "completed" && (
+                  <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                    {(item.confirmedHours ?? 0) > 0 && (
+                      item.certificateId ? (
+                        <a
+                          className="button button-primary button-sm"
+                          href={certificateFileBffPath(item.certificateId)}
+                          download={certificateDownloadName(item.certificateId)}
+                        >
+                          Tải phiếu PDF
+                        </a>
+                      ) : (
+                        <span className="form-note" style={{ margin: 0 }}>
+                          Chờ BTC cấp phiếu
+                        </span>
+                      )
+                    )}
+                    <Link className="button button-secondary button-sm" href={`/sinh-vien/phan-hoi?activity=${item.id}`}>
+                      Gửi phản hồi
+                    </Link>
+                  </div>
+                )}
               </article>
             ))}
           </div>

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Volunteer.Application.Abstractions;
 using Volunteer.Application.Activities;
 using Volunteer.Application.Feedbacks;
+using Volunteer.Application.Features.Certificates;
 using Volunteer.Application.Notifications;
 using Volunteer.Application.Reports;
 using Volunteer.Infrastructure.Persistence;
@@ -34,6 +35,9 @@ public static class DependencyInjection
                 "Cấu hình Jwt không hợp lệ (SigningKey tối thiểu 32 byte, thời hạn token > 0).")
             .ValidateOnStart();
 
+        services.AddOptions<SmtpOptions>()
+            .Bind(configuration.GetSection(SmtpOptions.SectionName));
+
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseSqlServer(connectionString, sqlOptions =>
             {
@@ -52,15 +56,21 @@ public static class DependencyInjection
         services.AddScoped<IAttendanceAuditRepository, AttendanceAuditRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IActivityTransactionRunner, ActivityTransactionRunner>();
+        services.AddScoped<ICertificateRepository, CertificateRepository>();
+        services.AddSingleton<ICertificatePdfRenderer, CertificatePdfRenderer>();
 
         services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
         services.AddSingleton<IPasswordHasher, AspNetPasswordHasher>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
+        services.AddSingleton<ITemporaryPasswordGenerator, TemporaryPasswordGenerator>();
+        services.AddSingleton<IStudentFileParser, StudentFileParser>();
+        services.AddScoped<IEmailService, SmtpEmailService>();
 
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<INotificationInboxService, NotificationService>();
         services.AddScoped<IActivityQueryService, ActivityQueryService>();
         services.AddScoped<IActivityManagementService, ActivityManagementService>();
+        services.AddScoped<IActivityDeletionService, ActivityDeletionService>();
         services.AddScoped<IFeedbackService, FeedbackService>();
         services.AddScoped<IReportQueryService, ReportQueryService>();
         services.AddScoped<IActivityExportService, ActivityExportService>();
