@@ -37,6 +37,10 @@ internal sealed class CertificateRepository(ApplicationDbContext dbContext) : IC
         => dbContext.ParticipationCertificates.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == certificateId, cancellationToken);
 
+    public Task<ParticipationCertificate?> GetTrackedByIdAsync(Guid certificateId, CancellationToken cancellationToken)
+        => dbContext.ParticipationCertificates
+            .FirstOrDefaultAsync(x => x.Id == certificateId, cancellationToken);
+
     public async Task AddAsync(ParticipationCertificate certificate, CancellationToken cancellationToken)
         => await dbContext.ParticipationCertificates.AddAsync(certificate, cancellationToken);
 }

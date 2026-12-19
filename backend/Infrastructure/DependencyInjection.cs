@@ -38,6 +38,9 @@ public static class DependencyInjection
         services.AddOptions<SmtpOptions>()
             .Bind(configuration.GetSection(SmtpOptions.SectionName));
 
+        services.AddOptions<BlockchainOptions>()
+            .Bind(configuration.GetSection(BlockchainOptions.SectionName));
+
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseSqlServer(connectionString, sqlOptions =>
             {
@@ -58,6 +61,7 @@ public static class DependencyInjection
         services.AddScoped<IActivityTransactionRunner, ActivityTransactionRunner>();
         services.AddScoped<ICertificateRepository, CertificateRepository>();
         services.AddSingleton<ICertificatePdfRenderer, CertificatePdfRenderer>();
+        services.AddSingleton<ICertificateBlockchainAnchor, SepoliaCertificateAnchor>();
 
         services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
         services.AddSingleton<IPasswordHasher, AspNetPasswordHasher>();

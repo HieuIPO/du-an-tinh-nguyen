@@ -5,8 +5,58 @@ using Volunteer.Domain.Enums;
 
 namespace Volunteer.Application.Features.Certificates;
 
-public sealed record CertificateResponse(string Id, string RegistrationId, int Version, string Sha256, DateTimeOffset IssuedAt);
+public sealed record CertificateResponse(
+    string Id,
+    string RegistrationId,
+    int Version,
+    string Sha256,
+    DateTimeOffset IssuedAt,
+    string AnchorStatus = "NotAnchored",
+    string? BlockchainNetwork = null,
+    string? ContractAddress = null,
+    string? TransactionHash = null,
+    long? BlockNumber = null,
+    DateTimeOffset? AnchoredAt = null);
+
 public sealed record CertificateFile(string Id, byte[] Content);
+
+public sealed record BlockchainAnchorResult(
+    string Network,
+    string ContractAddress,
+    string TransactionHash,
+    long BlockNumber,
+    string Signer,
+    DateTimeOffset AnchoredAt);
+
+public sealed record BlockchainVerifyResult(
+    bool IsAnchoredOnChain,
+    bool IsValid,
+    int Version,
+    string? Signer,
+    DateTimeOffset? AnchoredAt);
+
+public sealed record CertificateVerificationResponse(
+    string CertificateId,
+    int Version,
+    string ExpectedSha256,
+    bool? ProvidedSha256Matches,
+    DateTimeOffset IssuedAt,
+    string AnchorStatus,
+    bool IsAnchoredOnChain,
+    bool IsValidOnChain,
+    string? BlockchainNetwork,
+    string? ContractAddress,
+    string? TransactionHash,
+    long? BlockNumber,
+    string? AnchorSigner,
+    DateTimeOffset? AnchoredAt);
+
+public interface ICertificateBlockchainAnchor
+{
+    bool IsEnabled { get; }
+    Task<BlockchainAnchorResult> AnchorAsync(Guid certificateId, string sha256Hex, int version, CancellationToken cancellationToken);
+    Task<BlockchainVerifyResult> VerifyAsync(Guid certificateId, string sha256Hex, CancellationToken cancellationToken);
+}
 
 public sealed record CertificateSnapshot(
     Guid Id, string StudentName, string StudentCode, string ActivityTitle, string OrganizationName,
@@ -24,6 +74,7 @@ public interface ICertificateRepository
     Task<Dictionary<Guid, Guid>> GetCertificateIdsByRegistrationIdsAsync(IEnumerable<Guid> registrationIds, CancellationToken cancellationToken);
     Task<Guid?> GetRegistrationIdByCertificateIdAsync(Guid certificateId, CancellationToken cancellationToken);
     Task<ParticipationCertificate?> GetByIdAsync(Guid certificateId, CancellationToken cancellationToken);
+    Task<ParticipationCertificate?> GetTrackedByIdAsync(Guid certificateId, CancellationToken cancellationToken);
     Task AddAsync(ParticipationCertificate certificate, CancellationToken cancellationToken);
 }
 
@@ -31,13 +82,15 @@ public interface ICertificateService
 {
     Task<Result<CertificateResponse>> IssueAsync(Guid registrationId, CancellationToken cancellationToken = default);
     Task<Result<CertificateFile>> DownloadAsync(Guid certificateId, CancellationToken cancellationToken = default);
+    Task<Result<CertificateResponse>> AnchorAsync(Guid certificateId, CancellationToken cancellationToken = default);
+    Task<Result<CertificateVerificationResponse>> VerifyAsync(Guid certificateId, string? sha256Hex = null, CancellationToken cancellationToken = default);
 }
 
 public sealed class CertificateService(
     IRegistrationRepository registrations, IActivityRepository activities,
     ICertificateRepository certificates, IActivityTransactionRunner transactionRunner,
     IUnitOfWork unitOfWork, ICertificatePdfRenderer renderer,
-    INotificationService notifications,
+    INotificationService notifications, ICertificateBlockchainAnchor blockchainAnchor,
     ICurrentUser currentUser, IDateTimeProvider clock) : ICertificateService
 {
     public async Task<Result<CertificateResponse>> IssueAsync(Guid registrationId, CancellationToken cancellationToken = default)
@@ -114,6 +167,97 @@ public sealed class CertificateService(
         return Result<CertificateFile>.Success(new CertificateFile(certificate.Id.ToString(), certificate.PdfBytes));
     }
 
+    public async Task<Result<CertificateResponse>> AnchorAsync(Guid certificateId, CancellationToken cancellationToken = default)
+    {
+        var registrationId = await certificates.GetRegistrationIdByCertificateIdAsync(certificateId, cancellationToken);
+        if (registrationId is null)
+            return Result<CertificateResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy giấy xác nhận.", "Mã giấy không tồn tại.");
+        var registration = await registrations.GetByIdAsync(registrationId.Value, includeActivityAndStudent: true, cancellationToken);
+        if (registration is null)
+            return Result<CertificateResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy đơn đăng ký.", "Đơn đăng ký không tồn tại.");
+        var authorization = Authorize(registration);
+        if (!authorization.IsSuccess)
+            return Result<CertificateResponse>.Failure(authorization.Error!.Kind, authorization.Error.Title, authorization.Error.Detail);
+
+        var certificate = await certificates.GetTrackedByIdAsync(certificateId, cancellationToken);
+        if (certificate is null)
+            return Result<CertificateResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy giấy xác nhận.", "Mã giấy không tồn tại.");
+        if (certificate.AnchorStatus == "Anchored" && !string.IsNullOrWhiteSpace(certificate.TransactionHash))
+            return Result<CertificateResponse>.Success(Map(certificate));
+
+        if (!blockchainAnchor.IsEnabled)
+            return Result<CertificateResponse>.Failure(ErrorKind.UnprocessableEntity, "Chưa bật cấu hình Blockchain.",
+                "Hệ thống đang ở chế độ chưa cấu hình Sepolia RPC/Contract.");
+
+        try
+        {
+            var anchored = await blockchainAnchor.AnchorAsync(certificate.Id, certificate.Sha256, certificate.Version, cancellationToken);
+            certificate.MarkAnchored(
+                anchored.Network,
+                anchored.ContractAddress,
+                anchored.TransactionHash,
+                anchored.BlockNumber,
+                anchored.Signer,
+                anchored.AnchoredAt);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return Result<CertificateResponse>.Success(Map(certificate));
+        }
+        catch (Exception ex)
+        {
+            certificate.MarkAnchorFailed(clock.UtcNow);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            return Result<CertificateResponse>.Failure(ErrorKind.UnprocessableEntity, "Không thể ghi nhận lên Blockchain.", ex.Message);
+        }
+    }
+
+    public async Task<Result<CertificateVerificationResponse>> VerifyAsync(
+        Guid certificateId,
+        string? sha256Hex = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (certificateId == Guid.Empty)
+            return Result<CertificateVerificationResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy giấy xác nhận.", "Mã giấy không hợp lệ.");
+
+        string? normalizedProvided = null;
+        if (!string.IsNullOrWhiteSpace(sha256Hex))
+        {
+            normalizedProvided = sha256Hex.Trim().ToLowerInvariant();
+            if (normalizedProvided.StartsWith("0x", StringComparison.Ordinal))
+                normalizedProvided = normalizedProvided[2..];
+            if (normalizedProvided.Length != 64 || !normalizedProvided.All(Uri.IsHexDigit))
+                return Result<CertificateVerificationResponse>.Failure(ErrorKind.Validation, "SHA-256 không hợp lệ.", "Cần chuỗi hex 64 ký tự.");
+        }
+
+        var certificate = await certificates.GetByIdAsync(certificateId, cancellationToken);
+        if (certificate is null)
+            return Result<CertificateVerificationResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy giấy xác nhận.", "Mã giấy không tồn tại.");
+
+        var hashToCheck = normalizedProvided ?? certificate.Sha256;
+        bool? providedMatches = normalizedProvided is null
+            ? null
+            : string.Equals(normalizedProvided, certificate.Sha256, StringComparison.OrdinalIgnoreCase);
+
+        var chainResult = blockchainAnchor.IsEnabled
+            ? await blockchainAnchor.VerifyAsync(certificate.Id, hashToCheck, cancellationToken)
+            : new BlockchainVerifyResult(false, false, 0, null, null);
+
+        return Result<CertificateVerificationResponse>.Success(new CertificateVerificationResponse(
+            certificate.Id.ToString(),
+            certificate.Version,
+            certificate.Sha256,
+            providedMatches,
+            certificate.IssuedAt,
+            certificate.AnchorStatus,
+            chainResult.IsAnchoredOnChain,
+            chainResult.IsValid,
+            certificate.BlockchainNetwork,
+            certificate.ContractAddress,
+            certificate.TransactionHash,
+            certificate.BlockNumber,
+            chainResult.Signer ?? certificate.AnchorSigner,
+            chainResult.AnchoredAt ?? certificate.AnchoredAt));
+    }
+
     private Result AuthorizeIssuer(ActivityRegistration registration)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is null)
@@ -135,6 +279,15 @@ public sealed class CertificateService(
     }
 
     private static CertificateResponse Map(ParticipationCertificate certificate) => new(
-        certificate.Id.ToString(), certificate.RegistrationId.ToString(), certificate.Version,
-        certificate.Sha256, certificate.IssuedAt);
+        certificate.Id.ToString(),
+        certificate.RegistrationId.ToString(),
+        certificate.Version,
+        certificate.Sha256,
+        certificate.IssuedAt,
+        certificate.AnchorStatus,
+        certificate.BlockchainNetwork,
+        certificate.ContractAddress,
+        certificate.TransactionHash,
+        certificate.BlockNumber,
+        certificate.AnchoredAt);
 }

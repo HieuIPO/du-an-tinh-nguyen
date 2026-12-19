@@ -10,7 +10,6 @@ export const metadata: Metadata = {
 };
 
 export default async function Home() {
-  await connection();
   const user = await getSession();
   if (!user) redirect("/dang-nhap");
   if (user.role === "organizer") redirect("/ban-to-chuc/tong-quan");

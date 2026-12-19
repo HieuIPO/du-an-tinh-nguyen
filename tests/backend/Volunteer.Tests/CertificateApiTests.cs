@@ -73,6 +73,8 @@ public sealed class CertificateApiTests
             Interlocked.Increment(ref counter.Count);
             return inner.GetByIdAsync(id, cancellationToken);
         }
+        public Task<ParticipationCertificate?> GetTrackedByIdAsync(Guid id, CancellationToken cancellationToken)
+            => inner.GetTrackedByIdAsync(id, cancellationToken);
         public Task AddAsync(ParticipationCertificate certificate, CancellationToken cancellationToken)
             => inner.AddAsync(certificate, cancellationToken);
     }

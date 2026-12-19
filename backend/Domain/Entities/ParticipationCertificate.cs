@@ -20,6 +20,13 @@ public sealed class ParticipationCertificate : BaseEntity
     public DateTimeOffset IssuedAt { get; private set; }
     public decimal RecordedHours { get; private set; }
     public string Sha256 { get; private set; } = string.Empty;
+    public string AnchorStatus { get; private set; } = "NotAnchored";
+    public string? BlockchainNetwork { get; private set; }
+    public string? ContractAddress { get; private set; }
+    public string? TransactionHash { get; private set; }
+    public long? BlockNumber { get; private set; }
+    public string? AnchorSigner { get; private set; }
+    public DateTimeOffset? AnchoredAt { get; private set; }
     private byte[] _pdfBytes = [];
     public byte[] PdfBytes => (byte[])_pdfBytes.Clone();
 
@@ -48,7 +55,41 @@ public sealed class ParticipationCertificate : BaseEntity
             IssuedAt = issuedAt, CreatedAt = issuedAt, UpdatedAt = issuedAt,
             RecordedHours = recordedHours,
             _pdfBytes = (byte[])pdfBytes.Clone(),
-            Sha256 = Convert.ToHexString(SHA256.HashData(pdfBytes)).ToLowerInvariant()
+            Sha256 = Convert.ToHexString(SHA256.HashData(pdfBytes)).ToLowerInvariant(),
+            AnchorStatus = "NotAnchored"
         };
+    }
+
+    public void MarkAnchored(
+        string network,
+        string contractAddress,
+        string transactionHash,
+        long blockNumber,
+        string signer,
+        DateTimeOffset anchoredAt)
+    {
+        if (string.IsNullOrWhiteSpace(network) ||
+            string.IsNullOrWhiteSpace(contractAddress) ||
+            string.IsNullOrWhiteSpace(transactionHash) ||
+            string.IsNullOrWhiteSpace(signer) ||
+            blockNumber <= 0)
+            throw new ArgumentException("Thông tin giao dịch blockchain không hợp lệ.");
+
+        BlockchainNetwork = network.Trim();
+        ContractAddress = contractAddress.Trim();
+        TransactionHash = transactionHash.Trim();
+        BlockNumber = blockNumber;
+        AnchorSigner = signer.Trim();
+        AnchoredAt = anchoredAt;
+        AnchorStatus = "Anchored";
+        UpdatedAt = anchoredAt;
+    }
+
+    public void MarkAnchorFailed(DateTimeOffset failedAt)
+    {
+        if (AnchorStatus == "Anchored")
+            return;
+        AnchorStatus = "Failed";
+        UpdatedAt = failedAt;
     }
 }

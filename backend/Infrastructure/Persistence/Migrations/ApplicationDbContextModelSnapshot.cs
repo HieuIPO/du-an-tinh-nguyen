@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219043515_InitialCreate";
+    public override string LastMigrationId => "20261219051624_AddCertificateBlockchainAnchor";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -413,6 +413,35 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("nvarchar(200)");
 
+                b.Property<string>("AnchorSigner")
+                    .HasMaxLength(42)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(42)");
+
+                b.Property<string>("AnchorStatus")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(20)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(20)")
+                    .HasDefaultValue("NotAnchored");
+
+                b.Property<DateTimeOffset?>("AnchoredAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<long?>("BlockNumber")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("BlockchainNetwork")
+                    .HasMaxLength(40)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(40)");
+
+                b.Property<string>("ContractAddress")
+                    .HasMaxLength(42)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(42)");
+
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -459,6 +488,11 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(200)
                     .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("TransactionHash")
+                    .HasMaxLength(66)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(66)");
 
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("datetimeoffset");

@@ -25,6 +25,35 @@ export function certificateFileBffPath(certificateId: string): string {
   return `/api/certificates/${guid(certificateId)}/file`;
 }
 
+export function certificateAnchorPath(certificateId: string): string {
+  return `/api/v1/certificates/${guid(certificateId)}/anchor`;
+}
+
+export function certificateAnchorBffPath(certificateId: string): string {
+  return `/api/certificates/${guid(certificateId)}/anchor`;
+}
+
+export function normalizeSha256Hex(raw: string): string | null {
+  const clean = raw.trim().toLowerCase().replace(/^0x/, "");
+  return /^[a-f0-9]{64}$/.test(clean) ? clean : null;
+}
+
+export function certificateVerifyPath(certificateId: string, sha256?: string): string {
+  const base = `/api/v1/certificates/${guid(certificateId)}/verify`;
+  if (!sha256) return base;
+  const normalized = normalizeSha256Hex(sha256);
+  if (!normalized) throw new Error("Mã SHA-256 không hợp lệ.");
+  return `${base}?sha256=${normalized}`;
+}
+
+export function certificateVerifyBffPath(certificateId: string, sha256?: string): string {
+  const base = `/api/certificates/${guid(certificateId)}/verify`;
+  if (!sha256) return base;
+  const normalized = normalizeSha256Hex(sha256);
+  if (!normalized) throw new Error("Mã SHA-256 không hợp lệ.");
+  return `${base}?sha256=${normalized}`;
+}
+
 export function eligibleForCertificate(demo: boolean, attendanceStatus: string, recordedHours: number): boolean {
   return !demo && attendanceStatus === "present" && Number.isFinite(recordedHours) && recordedHours > 0;
 }
