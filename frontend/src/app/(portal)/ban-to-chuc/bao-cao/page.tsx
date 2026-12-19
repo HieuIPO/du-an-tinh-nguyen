@@ -1,56 +1,75 @@
-import Link from "next/link";
-import { ReportSummary } from "@/components/report-summary";
-import {
-  getOrganizerActivityReport,
-  getOrganizerReportOverview,
-} from "@/lib/server/report-service";
+import { OrganizerReports } from "@/components/organizer-reports";
+import { AdminDataUnavailable } from "@/components/admin-data-unavailable";
+import { filterReportEligibleActivities } from "@/lib/organizer-pipeline";
+import { listActivities } from "@/lib/server/activities";
+import { fetchBackendJson } from "@/lib/server/api-client";
+import { getOrganizerActivityReport } from "@/lib/server/report-service";
+import { getAccessToken, isApiMode, requireRole } from "@/lib/server/session";
+import { registrationListPath } from "@/lib/workflow-path";
+import type { Registration } from "@/types/domain";
 
 export default async function OrganizerReportsPage({
   searchParams,
 }: {
   searchParams: Promise<{ activity?: string | string[] }>;
 }) {
-  const params = await searchParams;
-  const selected =
-    typeof params.activity === "string" && params.activity.trim()
-      ? params.activity.trim()
-      : "";
+  await requireRole("organizer");
+  const api = isApiMode();
+  if (!api) {
+    return <AdminDataUnavailable title="Báo cáo & Excel" />;
+  }
 
-  const overview = await getOrganizerReportOverview();
-  const detail = selected && !overview.error
-    ? await getOrganizerActivityReport(selected)
-    : { report: null, error: "" };
+  const params = await searchParams;
+  const activitiesResult = await listActivities("organizer", { page: 1, pageSize: 50 });
+  const eligibleActivities = filterReportEligibleActivities(activitiesResult.items);
+  const selectedId =
+    typeof params.activity === "string" && eligibleActivities.some((a) => a.id === params.activity)
+      ? params.activity
+      : eligibleActivities[0]?.id ?? "";
+
+  if (!selectedId) {
+    return (
+      <OrganizerReports
+        key="empty"
+        apiMode
+        apiActivities={[]}
+        apiSelectedId=""
+        apiStats={{ approved: 0, attended: 0, totalHours: 0 }}
+        apiRows={[]}
+      />
+    );
+  }
+
+  const token = (await getAccessToken()) ?? "";
+  const [detail, registrations] = await Promise.all([
+    getOrganizerActivityReport(selectedId),
+    fetchBackendJson<Registration[]>(registrationListPath(selectedId), token).catch(() => null),
+  ]);
+  if (!detail.report || !registrations) {
+    return <section className="panel" role="alert" style={{ padding: "28px 24px" }}>Không thể tải báo cáo hoặc danh sách sinh viên từ hệ thống. Vui lòng thử lại sau.</section>;
+  }
+  const report = detail.report;
+
+  const apiRows = registrations
+    .filter((r) => r.status === "approved")
+    .map((r) => ({
+      registrationId: r.id,
+      certificateId: r.certificateId ?? null,
+      name: r.studentName,
+      code: r.studentCode ?? r.studentId.slice(0, 8),
+      qrScanned: Boolean(r.checkedInAt),
+      confirmedHours: r.recordedHours,
+      confirmed: r.attendanceStatus === "present",
+    }));
 
   return (
-    <>
-      <div className="page-heading">
-        <p className="eyebrow">BAN TỔ CHỨC</p>
-        <h1>Báo cáo &amp; xuất Excel</h1>
-        <p>Theo dõi số liệu đăng ký, tham gia, số giờ chốt và tải danh sách .xlsx theo từng hoạt động.</p>
-      </div>
-
-      {overview.error || !overview.report ? (
-        <section className="panel">
-          <p role="alert" className="notice" style={{ marginBottom: "16px" }}>
-            {overview.error || "Không thể tải báo cáo đơn vị."}
-          </p>
-          <div className="decision-actions">
-            <Link className="button button-primary" href="/ban-to-chuc/bao-cao">
-              Tải lại báo cáo
-            </Link>
-            <Link className="button button-secondary" href="/ban-to-chuc/hoat-dong">
-              Quản lý hoạt động
-            </Link>
-          </div>
-        </section>
-      ) : (
-        <ReportSummary
-          report={overview.report}
-          selectedReport={detail.report}
-          selectedError={detail.error}
-          isDemo={overview.isDemo}
-        />
-      )}
-    </>
+    <OrganizerReports
+      key={selectedId}
+      apiMode
+      apiActivities={eligibleActivities}
+      apiSelectedId={selectedId}
+      apiStats={{ approved: report.approvedCount, attended: report.presentCount, totalHours: report.totalHours }}
+      apiRows={apiRows}
+    />
   );
 }

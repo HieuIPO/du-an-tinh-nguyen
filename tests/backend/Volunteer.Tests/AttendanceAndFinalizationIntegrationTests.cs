@@ -22,9 +22,8 @@ public sealed class AttendanceAndFinalizationIntegrationTests
         await AuthenticateAsync(orgClient, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
         await AuthenticateAsync(studentClient, "sinhvien.mau@volunteer.local", "Student@123");
 
-        await unapprovedStudentClient.PostAsJsonAsync("/api/v1/auth/register",
-            new RegisterStudentRequest("SV Chưa Duyệt", "SVUNAPP01", "unapproved@example.edu.vn", "Password123"));
-        await AuthenticateAsync(unapprovedStudentClient, "unapproved@example.edu.vn", "Password123");
+        await factory.SeedStudentAsync("SV Chưa Duyệt", "SVUNAPP01", "unapproved@example.edu.vn", "Password123");
+        await AuthenticateAsync(unapprovedStudentClient, "SVUNAPP01", "Password123");
 
         var activityId = DevDataSeeder.SampleOngoingActivityId;
 
@@ -40,12 +39,14 @@ public sealed class AttendanceAndFinalizationIntegrationTests
             new OpenAttendanceSessionRequest(15));
         Assert.Equal(HttpStatusCode.Created, session1Resp.StatusCode);
         var session1 = await session1Resp.Content.ReadFromJsonAsync<AttendanceSessionOpenedResponse>();
+        Assert.Matches(@"^\d{6}$", session1!.QrToken);
 
         var session2Resp = await orgClient.PostAsJsonAsync(
             $"/api/v1/activities/{activityId}/attendance-sessions",
             new OpenAttendanceSessionRequest(10));
         Assert.Equal(HttpStatusCode.Created, session2Resp.StatusCode);
         var session2 = await session2Resp.Content.ReadFromJsonAsync<AttendanceSessionOpenedResponse>();
+        Assert.Matches(@"^\d{6}$", session2!.QrToken);
 
         // Quét token của phiên 1 đã tự đóng -> 409 Conflict
         var closedCheckIn = await studentClient.PostAsJsonAsync(
@@ -103,9 +104,8 @@ public sealed class AttendanceAndFinalizationIntegrationTests
         await AuthenticateAsync(orgClient, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
         await AuthenticateAsync(student1Client, "sinhvien.mau@volunteer.local", "Student@123");
 
-        await student2Client.PostAsJsonAsync("/api/v1/auth/register",
-            new RegisterStudentRequest("SV Thứ Hai", "SVSECOND02", "second@example.edu.vn", "Password123"));
-        await AuthenticateAsync(student2Client, "second@example.edu.vn", "Password123");
+        await factory.SeedStudentAsync("SV Thứ Hai", "SVSECOND02", "second@example.edu.vn", "Password123");
+        await AuthenticateAsync(student2Client, "SVSECOND02", "Password123");
 
         var activityId = DevDataSeeder.SampleOngoingActivityId;
 
@@ -197,6 +197,52 @@ public sealed class AttendanceAndFinalizationIntegrationTests
         // SampleOpenActivityId bắt đầu sau 5 ngày -> chưa diễn ra -> không được chốt.
         var resp = await orgClient.PostAsync($"/api/v1/activities/{DevDataSeeder.SampleOpenActivityId}/finalize", null);
         Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Finalize_BeforeScheduledStart_AfterOpeningAndClosingQr_Succeeds()
+    {
+        await using var factory = new VolunteerWebApplicationFactory();
+        using var orgClient = factory.CreateClient();
+        using var studentClient = factory.CreateClient();
+
+        await AuthenticateAsync(orgClient, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
+        await AuthenticateAsync(studentClient, "sinhvien.mau@volunteer.local", "Student@123");
+
+        var activityId = DevDataSeeder.SampleOpenActivityId;
+        var regResp = await studentClient.PostAsync($"/api/v1/activities/{activityId}/registrations", null);
+        var reg = await regResp.Content.ReadFromJsonAsync<RegistrationResponse>();
+        await orgClient.PatchAsJsonAsync(
+            $"/api/v1/registrations/{reg!.Id}/status",
+            new UpdateRegistrationStatusRequest("approved", null));
+
+        var sessionResp = await orgClient.PostAsJsonAsync(
+            $"/api/v1/activities/{activityId}/attendance-sessions",
+            new OpenAttendanceSessionRequest(15));
+        Assert.Equal(HttpStatusCode.Created, sessionResp.StatusCode);
+        var opened = await sessionResp.Content.ReadFromJsonAsync<AttendanceSessionOpenedResponse>();
+        Assert.Matches(@"^\d{6}$", opened!.QrToken);
+
+        var checkInResp = await studentClient.PostAsJsonAsync(
+            "/api/v1/attendance/check-in",
+            new QrCheckInRequest(activityId.ToString(), opened.QrToken));
+        Assert.Equal(HttpStatusCode.OK, checkInResp.StatusCode);
+
+        // Phiên QR vẫn đang mở -> vẫn chặn chốt kết quả.
+        var finalizeWhileOpen = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
+        Assert.Equal(HttpStatusCode.Conflict, finalizeWhileOpen.StatusCode);
+
+        // Đóng phiên QR -> chốt kết quả thành công dù chưa tới ngày bắt đầu dự kiến.
+        var closeResp = await orgClient.PostAsync($"/api/v1/attendance-sessions/{opened.SessionId}/close", null);
+        Assert.Equal(HttpStatusCode.OK, closeResp.StatusCode);
+
+        var finalizeResp = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
+        Assert.Equal(HttpStatusCode.OK, finalizeResp.StatusCode);
+        var finalized = await finalizeResp.Content.ReadFromJsonAsync<FinalizeActivityResponse>();
+        Assert.NotNull(finalized);
+        Assert.Equal("completed", finalized.Status);
+        Assert.Equal(1, finalized.PresentCount);
+        Assert.True(finalized.TotalRecordedHours > 0m);
     }
 
     private static async Task AuthenticateAsync(HttpClient client, string email, string password)

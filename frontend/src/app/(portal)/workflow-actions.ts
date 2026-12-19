@@ -40,6 +40,8 @@ export async function changeRegistration(registrationId: string, status: "cancel
     });
     revalidatePath("/sinh-vien/dang-ky");
     revalidatePath("/ban-to-chuc/dang-ky");
+    revalidatePath("/ban-to-chuc/tong-quan");
+    revalidatePath("/ban-to-chuc/hoat-dong");
     if (updated?.activityId) revalidatePath(`/sinh-vien/hoat-dong/${updated.activityId}`);
     return { error: "", success: status === "cancelled" ? "Đã hủy đăng ký." : status === "approved" ? "Đã duyệt." : "Đã từ chối." };
   } catch (error) { return failed(error); }

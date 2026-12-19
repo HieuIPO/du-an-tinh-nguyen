@@ -52,6 +52,15 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.IsActive)
             .IsRequired();
 
+        builder.Property(u => u.MustChangePassword)
+            .IsRequired()
+            .HasDefaultValue(false);
+
+        builder.Property(u => u.InitialPasswordSentAt);
+
+        builder.Property(u => u.LastPasswordEmailError)
+            .HasMaxLength(500);
+
         builder.HasIndex(u => u.NormalizedEmail).IsUnique();
         builder.HasIndex(u => u.NormalizedStudentCode)
             .IsUnique()

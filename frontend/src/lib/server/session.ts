@@ -46,13 +46,19 @@ export async function getSession(): Promise<SessionUser | null> {
     throw error;
   }
 }
-export async function requireRole(expected: Role): Promise<SessionUser> {
+export async function requireAuthenticatedSession(): Promise<SessionUser> {
   await connection();
   const user = await getSession();
   if (!user) {
     if (isApiMode() && (await cookies()).has(REFRESH_COOKIE)) redirect("/lam-moi-phien");
     redirect("/dang-nhap");
   }
+  return user;
+}
+
+export async function requireRole(expected: Role): Promise<SessionUser> {
+  const user = await requireAuthenticatedSession();
+  if (user.mustChangePassword) redirect("/doi-mat-khau");
   if (user.role !== expected) redirect(homeForRole(user.role));
   return user;
 }

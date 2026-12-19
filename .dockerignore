@@ -1,16 +1,13 @@
-**/.git
-**/.github
-**/.vs
-**/.vscode
+# Backend Dockerfile only reads global.json and backend/**.
+.git
+.env
+.env.*
+**/.env
+**/.env.*
 **/bin
 **/obj
 **/node_modules
 **/.next
-**/out
-**/coverage
-**/test-results
-frontend/
-docs/
-.env
-.env.*
-*.log
+frontend
+tests
+*.docx

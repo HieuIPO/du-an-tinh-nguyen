@@ -27,15 +27,56 @@ export async function enterDemo(data: FormData) {
 export async function login(_previous: FormResult, data: FormData): Promise<FormResult> {
   if (!isApiMode()) return { error: "Chưa bật chế độ API." };
   await assertRequestOrigin();
-  const email = data.get("email"), password = data.get("password");
-  if (typeof email !== "string" || !email.trim() || email.length > 254 || typeof password !== "string" || !password) {
-    return { error: "Nhập email và mật khẩu hợp lệ." };
+  const identifier = data.get("identifier") ?? data.get("email"), password = data.get("password");
+  if (typeof identifier !== "string" || !identifier.trim() || identifier.length > 254 || typeof password !== "string" || !password) {
+    return { error: "Nhập mã sinh viên (hoặc email) và mật khẩu hợp lệ." };
   }
   let role: "student" | "organizer";
+  let mustChangePassword: boolean;
   try {
     const tokens = parseAuthTokens(await fetchBackendJson<unknown>("/api/v1/auth/login", undefined, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.trim(), password }),
+      body: JSON.stringify({ identifier: identifier.trim(), email: identifier.trim(), password }),
+    }));
+    if (!tokens) throw new BackendError(502, "Backend trả token không hợp lệ.");
+    const identity = parseAuthMe(await fetchBackendJson<unknown>("/api/v1/auth/me", tokens.accessToken));
+    if (!identity) throw new BackendError(502, "Backend trả danh tính không hợp lệ.");
+    await setAuthCookies(tokens);
+    role = identity.role;
+    mustChangePassword = Boolean(identity.mustChangePassword || tokens.mustChangePassword);
+  } catch (error) {
+    return formError(error);
+  }
+  if (mustChangePassword) redirect("/doi-mat-khau");
+  redirect(homeForRole(role));
+}
+
+export async function register(_previous: FormResult, _data: FormData): Promise<FormResult> {
+  void _previous;
+  void _data;
+  redirect("/dang-nhap?registerClosed=1");
+}
+
+export async function changePassword(_previous: FormResult, data: FormData): Promise<FormResult> {
+  void _previous;
+  if (!isApiMode()) return { error: "Chưa bật chế độ API." };
+  await assertRequestOrigin();
+  const accessToken = (await cookies()).get(ACCESS_COOKIE)?.value;
+  if (!accessToken) redirect("/dang-nhap");
+  const currentPassword = data.get("currentPassword");
+  const newPassword = data.get("newPassword");
+  const confirmPassword = data.get("confirmPassword");
+  if (typeof currentPassword !== "string" || !currentPassword || typeof newPassword !== "string" || newPassword.length < 8) {
+    return { error: "Mật khẩu mới phải có ít nhất 8 ký tự." };
+  }
+  if (newPassword !== confirmPassword) {
+    return { error: "Xác nhận mật khẩu mới không khớp." };
+  }
+  let role: "student" | "organizer";
+  try {
+    const tokens = parseAuthTokens(await fetchBackendJson<unknown>("/api/v1/auth/change-password", accessToken, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword, newPassword }),
     }));
     if (!tokens) throw new BackendError(502, "Backend trả token không hợp lệ.");
     const identity = parseAuthMe(await fetchBackendJson<unknown>("/api/v1/auth/me", tokens.accessToken));
@@ -48,22 +89,27 @@ export async function login(_previous: FormResult, data: FormData): Promise<Form
   redirect(homeForRole(role));
 }
 
-export async function register(_previous: FormResult, data: FormData): Promise<FormResult> {
+export interface ForgotPasswordResult { error: string; success?: string }
+export async function forgotPassword(_previous: ForgotPasswordResult, data: FormData): Promise<ForgotPasswordResult> {
+  void _previous;
   if (!isApiMode()) return { error: "Chưa bật chế độ API." };
   await assertRequestOrigin();
-  const fullName = data.get("fullName"), studentCode = data.get("studentCode"), email = data.get("email"), password = data.get("password");
-  if ([fullName, studentCode, email, password].some(v => typeof v !== "string" || !v.trim() || v.length > 254)) {
-    return { error: "Vui lòng nhập đầy đủ thông tin hợp lệ." };
+  const identifier = data.get("identifier");
+  if (typeof identifier !== "string" || !identifier.trim() || identifier.length > 254) {
+    return { error: "Vui lòng nhập mã sinh viên hoặc email hợp lệ." };
   }
   try {
-    await fetchBackendJson("/api/v1/auth/register", undefined, {
+    const res = await fetchBackendJson<{ message?: string }>("/api/v1/auth/forgot-password", undefined, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fullName, studentCode, email, password }),
+      body: JSON.stringify({ identifier: identifier.trim() }),
     });
+    return {
+      error: "",
+      success: res?.message || "Nếu tài khoản tồn tại trong hệ thống, mật khẩu tạm mới đã được gửi tới email đã đăng ký.",
+    };
   } catch (error) {
     return formError(error);
   }
-  redirect("/dang-nhap?registered=1");
 }
 
 export async function renewSession(_previous: FormResult): Promise<FormResult> {
@@ -82,6 +128,7 @@ export async function renewSession(_previous: FormResult): Promise<FormResult> {
     const identity = parseAuthMe(await fetchBackendJson<unknown>("/api/v1/auth/me", tokens.accessToken));
     if (!identity) throw new BackendError(502, "Backend trả danh tính không hợp lệ.");
     await setAuthCookies(tokens);
+    if (identity.mustChangePassword || tokens.mustChangePassword) redirect("/doi-mat-khau");
     role = identity.role;
   } catch (error) {
     if (error instanceof BackendError && error.status === 401) await clearAuthCookies();

@@ -157,7 +157,15 @@ public sealed class ActivityQueryService(
             && currentUser.OrganizationId.HasValue
             && currentUser.OrganizationId.Value == activity.OrganizationId;
 
-        if (!activity.Status.IsPublished() && !isOwnerOrganizer)
+        var isRegisteredStudentOnCancelled = activity.Status == ActivityStatus.Cancelled
+            && currentUser.Role == UserRole.Student
+            && await dbContext.ActivityRegistrations
+                .AsNoTracking()
+                .AnyAsync(
+                    r => r.ActivityId == activityId && r.StudentId == currentUser.UserId.Value,
+                    cancellationToken);
+
+        if (!activity.Status.IsPublished() && !isOwnerOrganizer && !isRegisteredStudentOnCancelled)
         {
             throw new ForbiddenAppException("Bạn không có quyền xem hoạt động chưa công bố của đơn vị này.");
         }

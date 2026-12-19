@@ -214,4 +214,38 @@ public sealed class ActivitiesApiTests
         Assert.Single(dtnDrafts.Items);
         Assert.Equal(VolunteerDbSeeder.ActivityDraftSpringId.ToString(), dtnDrafts.Items[0].Id);
     }
+
+    [Fact]
+    public async Task GetActivityById_ForCancelledActivity_AllowsRegisteredStudent_AndForbidsUnregisteredStudent()
+    {
+        await using var factory = new VolunteerWebApplicationFactory(seedWithVolunteerSeeder: true);
+        using var client = factory.CreateClient();
+
+        var studentToken = VolunteerWebApplicationFactory.CreateJwtToken(VolunteerDbSeeder.StudentAnId, "student");
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", studentToken);
+
+        var forbiddenResponse = await client.GetAsync($"/api/v1/activities/{VolunteerDbSeeder.ActivityCancelledParkId}");
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenResponse.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var registration = ActivityRegistration.CreatePending(
+                VolunteerDbSeeder.ActivityCancelledParkId,
+                VolunteerDbSeeder.StudentAnId,
+                DateTimeOffset.UtcNow);
+            registration.Cancel(DateTimeOffset.UtcNow, "Sinh viên tự hủy trước khi hoạt động bị hủy");
+            db.ActivityRegistrations.Add(registration);
+            await db.SaveChangesAsync();
+        }
+
+        var detailResponse = await client.GetAsync($"/api/v1/activities/{VolunteerDbSeeder.ActivityCancelledParkId}");
+        Assert.Equal(HttpStatusCode.OK, detailResponse.StatusCode);
+
+        var detail = await detailResponse.Content.ReadFromJsonAsync<ActivityDetailDto>();
+        Assert.NotNull(detail);
+        Assert.Equal(VolunteerDbSeeder.ActivityCancelledParkId.ToString(), detail.Id);
+        Assert.Equal("cancelled", detail.Status);
+        Assert.False(detail.IsOwnerOrganization);
+    }
 }

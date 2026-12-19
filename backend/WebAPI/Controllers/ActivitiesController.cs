@@ -10,7 +10,8 @@ namespace Volunteer.WebAPI.Controllers;
 [Authorize]
 public sealed class ActivitiesController(
     IActivityQueryService activityQueryService,
-    IActivityManagementService activityManagementService) : ControllerBase
+    IActivityManagementService activityManagementService,
+    IActivityDeletionService activityDeletionService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<ActivitySummaryDto>), StatusCodes.Status200OK)]
@@ -54,6 +55,35 @@ public sealed class ActivitiesController(
 
         var detail = await activityQueryService.GetActivityByIdAsync(activityId, cancellationToken);
         return Ok(detail);
+    }
+
+    [HttpGet("{id}/deletion-check")]
+    [Authorize(Policy = "OrganizerOnly")]
+    [ProducesResponseType(typeof(ActivityDeletionCheckDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ActivityDeletionCheckDto>> GetDeletionCheck(
+        [FromRoute] string id, CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParse(id, out var activityId) || activityId == Guid.Empty)
+            throw new NotFoundAppException("Không tìm thấy hoạt động yêu cầu.");
+        return Ok(await activityDeletionService.CheckAsync(activityId, cancellationToken));
+    }
+
+    [HttpDelete("{id}")]
+    [Authorize(Policy = "OrganizerOnly")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteActivity(
+        [FromRoute] string id, [FromQuery] bool? confirm, CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParse(id, out var activityId) || activityId == Guid.Empty)
+            throw new NotFoundAppException("Không tìm thấy hoạt động yêu cầu.");
+        if (confirm != true)
+            throw new ValidationAppException("Cần xác nhận xóa hoạt động với confirm=true.");
+        await activityDeletionService.DeleteAsync(activityId, cancellationToken);
+        return NoContent();
     }
 
     [HttpPost]

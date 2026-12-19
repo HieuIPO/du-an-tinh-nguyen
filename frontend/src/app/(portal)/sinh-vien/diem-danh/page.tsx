@@ -1,10 +1,11 @@
-import Link from "next/link";
-import { AttendanceStudentCheckIn } from "@/components/attendance-student-checkin";
+import { StudentQrAttendance, type ApprovedCheckInActivity } from "@/components/student-qr";
+import { activityDetailPath } from "@/lib/activity-query";
 import { myRegistrationsPath } from "@/lib/attendance-contract";
 import { isValidGuid } from "@/lib/attendance-rules";
-import { BackendError, fetchBackendJson } from "@/lib/server/api-client";
-import { getAccessToken, isDemoMode, requireRole } from "@/lib/server/session";
-import type { Registration } from "@/types/domain";
+import { fetchBackendJson } from "@/lib/server/api-client";
+import { readCoverMap } from "@/lib/server/cover-storage";
+import { getAccessToken, isApiMode, requireRole } from "@/lib/server/session";
+import type { Activity, Registration } from "@/types/domain";
 
 export default async function StudentCheckInPage({
   searchParams,
@@ -12,57 +13,48 @@ export default async function StudentCheckInPage({
   searchParams: Promise<{ activity?: string }>;
 }) {
   await requireRole("student");
-  const demo = isDemoMode();
+  const api = isApiMode();
   const params = await searchParams;
-  const requestedActivity = typeof params.activity === "string" && isValidGuid(params.activity) ? params.activity : "";
+  const requestedActivity =
+    typeof params.activity === "string" && isValidGuid(params.activity) ? params.activity : "";
 
-  let registrations: Registration[] = [];
-  let loadError = "";
-
-  if (!demo) {
-    try {
-      registrations = await fetchBackendJson<Registration[]>(
-        myRegistrationsPath(),
-        (await getAccessToken()) ?? "",
-      );
-    } catch (error) {
-      loadError =
-        error instanceof BackendError && [401, 403].includes(error.status)
-          ? error.message
-          : "Không thể tải danh sách hoạt động đã duyệt lúc này.";
-    }
+  if (!api) {
+    return <StudentQrAttendance apiMode={false} approvedActivities={[]} defaultActivityId={requestedActivity} />;
   }
 
-  const approvedRegistrations = registrations.filter((reg) => reg.status === "approved");
-  const pendingCount = registrations.filter((reg) => reg.status === "pending").length;
+  const token = (await getAccessToken()) ?? "";
+  const [registrations, coverMap] = await Promise.all([
+    fetchBackendJson<Registration[]>(myRegistrationsPath(), token),
+    readCoverMap(),
+  ]);
+
+  const approvedRegs = registrations.filter((reg) => reg.status === "approved");
+  const details = await Promise.allSettled(
+    approvedRegs.map((reg) => fetchBackendJson<Activity>(activityDetailPath(reg.activityId), token)),
+  );
+
+  const approvedActivities: ApprovedCheckInActivity[] = approvedRegs.map((reg, index) => {
+    const detail = details[index]?.status === "fulfilled" ? details[index].value : null;
+    const coverImageUrl = coverMap[reg.activityId.toLowerCase()] ?? detail?.coverImageUrl ?? null;
+    return {
+      id: reg.activityId,
+      title: detail?.title ?? reg.activityTitle,
+      organizationName: detail?.organizationName ?? "Ban tổ chức đơn vị",
+      location: detail?.location ?? "Theo thông báo của Ban tổ chức",
+      startsAt: detail?.startsAt ?? reg.createdAt,
+      endsAt: detail?.endsAt ?? reg.createdAt,
+      status: detail?.status ?? "open",
+      coverImageUrl,
+      attendanceStatus: reg.attendanceStatus,
+      checkedInAt: reg.checkedInAt,
+    };
+  });
 
   return (
-    <>
-      <div className="page-heading">
-        <p className="eyebrow">ĐIỂM DANH SINH VIÊN</p>
-        <h1>Điểm danh QR tại hoạt động</h1>
-        <p>
-          Quét mã QR hoặc nhập mã phiên do Ban tổ chức cung cấp sau khi đơn đăng ký của bạn đã được duyệt.
-        </p>
-      </div>
-
-      {loadError ? (
-        <section className="panel">
-          <p className="notice" role="alert">
-            {loadError}
-          </p>
-          <Link href="/sinh-vien/dang-ky" className="button button-secondary">
-            Quay lại hoạt động của tôi
-          </Link>
-        </section>
-      ) : (
-        <AttendanceStudentCheckIn
-          approvedRegistrations={approvedRegistrations}
-          pendingCount={pendingCount}
-          initialActivityId={requestedActivity}
-          isDemoMode={demo}
-        />
-      )}
-    </>
+    <StudentQrAttendance
+      apiMode={api}
+      approvedActivities={approvedActivities}
+      defaultActivityId={requestedActivity}
+    />
   );
 }

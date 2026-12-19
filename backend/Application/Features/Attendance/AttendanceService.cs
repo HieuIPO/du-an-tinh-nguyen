@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Volunteer.Application.Abstractions;
 using Volunteer.Application.Common;
 using Volunteer.Application.Features.Registrations;
@@ -75,8 +76,16 @@ public sealed class AttendanceService(
                 oldSession.Close(currentUser.UserId!.Value, utcNow);
             }
 
-            var rawQrToken = tokenHelper.GenerateRefreshTokenValue();
-            var tokenHash = tokenHelper.HashRefreshToken(rawQrToken);
+            var generated = await GenerateUniqueSixDigitTokenAsync(ct);
+            if (generated is null)
+            {
+                return Result<AttendanceSessionOpenedResponse>.Failure(
+                    ErrorKind.Conflict,
+                    "Không thể tạo mã điểm danh.",
+                    "Không thể cấp mã điểm danh 6 chữ số duy nhất lúc này. Vui lòng thử lại.");
+            }
+
+            var (rawQrToken, tokenHash) = generated.Value;
             var expiresAt = utcNow.AddMinutes(durationMinutes);
 
             var session = AttendanceSession.Open(activityId, currentUser.UserId!.Value, tokenHash, utcNow, expiresAt);
@@ -375,5 +384,20 @@ public sealed class AttendanceService(
             l.ChangedAt)).ToList();
 
         return Result<IReadOnlyList<AttendanceAuditLogResponse>>.Success(mapped);
+    }
+
+    private async Task<(string RawToken, string TokenHash)?> GenerateUniqueSixDigitTokenAsync(CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+            var hash = tokenHelper.HashRefreshToken(code);
+            if (await sessionRepository.GetActivityIdByTokenHashAsync(hash, ct) is null)
+            {
+                return (code, hash);
+            }
+        }
+
+        return null;
     }
 }

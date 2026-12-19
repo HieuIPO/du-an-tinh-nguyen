@@ -1,8 +1,11 @@
-node_modules
-.next
-.env
-.env.*
-!.env.example
+# Build only application sources; never package local credentials, data or generated output.
 .git
-*.log
-coverage
+.env*
+**/.env*
+.next
+**/.next
+node_modules
+**/node_modules
+.uploads
+tests
+*.tsbuildinfo

@@ -12,8 +12,8 @@ using Volunteer.Infrastructure.Persistence;
 namespace Volunteer.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(ApplicationDbContext))]
-[Migration("20261206021920_InitialCreate")]
-partial class _20261206021920_InitialCreate
+[Migration("20261219043515_InitialCreate")]
+partial class _20261219043515_InitialCreate
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -401,6 +401,80 @@ partial class _20261206021920_InitialCreate
                 b.ToTable("Organizations");
             });
 
+        modelBuilder.Entity("Volunteer.Domain.Entities.ParticipationCertificate", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("ActivityTitle")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("FinalizedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("IssuedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("OrganizationName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<byte[]>("PdfBytes")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<decimal>("RecordedHours")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
+                b.Property<Guid>("RegistrationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Sha256")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(64)");
+
+                b.Property<DateTimeOffset>("StartsAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("StudentCode")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<string>("StudentName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Version")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RegistrationId", "Version")
+                    .IsUnique();
+
+                b.ToTable("ParticipationCertificates", t =>
+                    {
+                        t.HasCheckConstraint("CK_ParticipationCertificates_PdfSize", "DATALENGTH([PdfBytes]) BETWEEN 1 AND 5242880");
+                    });
+            });
+
         modelBuilder.Entity("Volunteer.Domain.Entities.RefreshToken", b =>
             {
                 b.Property<Guid>("Id")
@@ -475,8 +549,20 @@ partial class _20261206021920_InitialCreate
                     .HasMaxLength(150)
                     .HasColumnType("nvarchar(150)");
 
+                b.Property<DateTimeOffset?>("InitialPasswordSentAt")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<bool>("IsActive")
                     .HasColumnType("bit");
+
+                b.Property<string>("LastPasswordEmailError")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<bool>("MustChangePassword")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bit")
+                    .HasDefaultValue(false);
 
                 b.Property<string>("NormalizedEmail")
                     .IsRequired()
@@ -624,6 +710,17 @@ partial class _20261206021920_InitialCreate
                 b.Navigation("Activity");
 
                 b.Navigation("RecipientUser");
+            });
+
+        modelBuilder.Entity("Volunteer.Domain.Entities.ParticipationCertificate", b =>
+            {
+                b.HasOne("Volunteer.Domain.Entities.ActivityRegistration", "Registration")
+                    .WithMany()
+                    .HasForeignKey("RegistrationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Registration");
             });
 
         modelBuilder.Entity("Volunteer.Domain.Entities.RefreshToken", b =>

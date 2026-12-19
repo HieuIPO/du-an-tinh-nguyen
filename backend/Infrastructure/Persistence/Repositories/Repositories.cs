@@ -28,11 +28,151 @@ internal sealed class UserRepository(ApplicationDbContext dbContext) : IUserRepo
         return query.FirstOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
     }
 
+    public Task<User?> GetByNormalizedStudentCodeAsync(string normalizedStudentCode, bool includeOrganization = false, CancellationToken cancellationToken = default)
+    {
+        var query = includeOrganization
+            ? dbContext.Users.Include(u => u.Organization)
+            : dbContext.Users.AsQueryable();
+
+        return query.FirstOrDefaultAsync(u => u.NormalizedStudentCode == normalizedStudentCode, cancellationToken);
+    }
+
     public Task<bool> ExistsByNormalizedEmailAsync(string normalizedEmail, CancellationToken cancellationToken = default)
         => dbContext.Users.AnyAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
 
     public Task<bool> ExistsByNormalizedStudentCodeAsync(string normalizedStudentCode, CancellationToken cancellationToken = default)
         => dbContext.Users.AnyAsync(u => u.NormalizedStudentCode == normalizedStudentCode, cancellationToken);
+
+    public async Task<(HashSet<string> NormalizedEmails, HashSet<string> NormalizedStudentCodes)> GetExistingStudentKeysAsync(
+        IReadOnlyCollection<string> normalizedEmails,
+        IReadOnlyCollection<string> normalizedStudentCodes,
+        CancellationToken cancellationToken = default)
+    {
+        var emails = normalizedEmails.Count == 0
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : (await dbContext.Users
+                .AsNoTracking()
+                .Where(u => normalizedEmails.Contains(u.NormalizedEmail))
+                .Select(u => u.NormalizedEmail)
+                .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var codes = normalizedStudentCodes.Count == 0
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : (await dbContext.Users
+                .AsNoTracking()
+                .Where(u => u.NormalizedStudentCode != null && normalizedStudentCodes.Contains(u.NormalizedStudentCode))
+                .Select(u => u.NormalizedStudentCode!)
+                .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return (emails, codes);
+    }
+
+    public async Task<StudentListQueryResult> GetStudentsPagedAsync(
+        string? search,
+        string? statusFilter,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var baseStudents = dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Role == Volunteer.Domain.Enums.UserRole.Student);
+
+        var totalStudents = await baseStudents.CountAsync(cancellationToken);
+        var unsentCount = await baseStudents.CountAsync(
+            u => u.MustChangePassword && u.InitialPasswordSentAt == null && u.LastPasswordEmailError == null,
+            cancellationToken);
+        var sentPendingChangeCount = await baseStudents.CountAsync(
+            u => u.MustChangePassword && u.InitialPasswordSentAt != null && u.LastPasswordEmailError == null,
+            cancellationToken);
+        var failedCount = await baseStudents.CountAsync(
+            u => u.LastPasswordEmailError != null,
+            cancellationToken);
+        var activeChangedCount = await baseStudents.CountAsync(
+            u => !u.MustChangePassword,
+            cancellationToken);
+
+        var filtered = baseStudents;
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            var upperTerm = term.ToUpperInvariant();
+            filtered = filtered.Where(u =>
+                (u.NormalizedStudentCode != null && u.NormalizedStudentCode.Contains(upperTerm)) ||
+                u.NormalizedEmail.Contains(upperTerm) ||
+                u.FullName.Contains(term) ||
+                (u.ClassName != null && u.ClassName.Contains(term)) ||
+                (u.Faculty != null && u.Faculty.Contains(term)));
+        }
+
+        switch (statusFilter?.Trim().ToLowerInvariant())
+        {
+            case "unsent":
+                filtered = filtered.Where(u => u.MustChangePassword && u.InitialPasswordSentAt == null && u.LastPasswordEmailError == null);
+                break;
+            case "sent":
+                filtered = filtered.Where(u => u.MustChangePassword && u.InitialPasswordSentAt != null && u.LastPasswordEmailError == null);
+                break;
+            case "failed":
+                filtered = filtered.Where(u => u.LastPasswordEmailError != null);
+                break;
+            case "changed":
+            case "active":
+                filtered = filtered.Where(u => !u.MustChangePassword);
+                break;
+        }
+
+        var filteredCount = await filtered.CountAsync(cancellationToken);
+        var items = await filtered
+            .OrderByDescending(u => u.CreatedAt)
+            .ThenBy(u => u.StudentCode)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return new StudentListQueryResult(
+            new PagedResult<User>(items, page, pageSize, filteredCount),
+            totalStudents,
+            unsentCount,
+            sentPendingChangeCount,
+            failedCount,
+            activeChangedCount);
+    }
+
+    public async Task<IReadOnlyList<User>> GetStudentsForInitialPasswordAsync(
+        string mode,
+        IReadOnlyCollection<Guid>? selectedIds,
+        CancellationToken cancellationToken = default)
+    {
+        var query = dbContext.Users
+            .Where(u => u.Role == Volunteer.Domain.Enums.UserRole.Student && u.IsActive && u.MustChangePassword);
+
+        switch (mode.Trim().ToLowerInvariant())
+        {
+            case "unsent":
+                query = query.Where(u => u.InitialPasswordSentAt == null && u.LastPasswordEmailError == null);
+                break;
+            case "failed":
+                query = query.Where(u => u.LastPasswordEmailError != null);
+                break;
+            case "selected":
+                if (selectedIds is null || selectedIds.Count == 0)
+                {
+                    return [];
+                }
+                query = query.Where(u => selectedIds.Contains(u.Id));
+                break;
+            default:
+                return [];
+        }
+
+        return await query
+            .OrderBy(u => u.StudentCode)
+            .ToListAsync(cancellationToken);
+    }
 
     public async Task AddAsync(User user, CancellationToken cancellationToken = default)
         => await dbContext.Users.AddAsync(user, cancellationToken);

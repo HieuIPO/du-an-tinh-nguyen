@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Volunteer.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261206021920_InitialCreate : Migration
+public partial class _20261219043515_InitialCreate : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -45,6 +45,9 @@ public partial class _20261206021920_InitialCreate : Migration
                 PhoneNumber = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: true),
                 OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                 IsActive = table.Column<bool>(type: "bit", nullable: false),
+                MustChangePassword = table.Column<bool>(type: "bit", nullable: false, defaultValue: false),
+                InitialPasswordSentAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
+                LastPasswordEmailError = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
                 CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
                 UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false)
             },
@@ -283,6 +286,39 @@ public partial class _20261206021920_InitialCreate : Migration
                     onDelete: ReferentialAction.Restrict);
             });
 
+        migrationBuilder.CreateTable(
+            name: "ParticipationCertificates",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                RegistrationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                Version = table.Column<int>(type: "int", nullable: false),
+                StudentName = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                StudentCode = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                ActivityTitle = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                OrganizationName = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                StartsAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                EndsAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                FinalizedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                IssuedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                RecordedHours = table.Column<decimal>(type: "decimal(5,2)", precision: 5, scale: 2, nullable: false),
+                Sha256 = table.Column<string>(type: "varchar(64)", unicode: false, maxLength: 64, nullable: false),
+                PdfBytes = table.Column<byte[]>(type: "varbinary(max)", nullable: false),
+                CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
+                UpdatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_ParticipationCertificates", x => x.Id);
+                table.CheckConstraint("CK_ParticipationCertificates_PdfSize", "DATALENGTH([PdfBytes]) BETWEEN 1 AND 5242880");
+                table.ForeignKey(
+                    name: "FK_ParticipationCertificates_ActivityRegistrations_RegistrationId",
+                    column: x => x.RegistrationId,
+                    principalTable: "ActivityRegistrations",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
         migrationBuilder.CreateIndex(
             name: "IX_Activities_Category_Status",
             table: "Activities",
@@ -379,6 +415,12 @@ public partial class _20261206021920_InitialCreate : Migration
             unique: true);
 
         migrationBuilder.CreateIndex(
+            name: "IX_ParticipationCertificates_RegistrationId_Version",
+            table: "ParticipationCertificates",
+            columns: new[] { "RegistrationId", "Version" },
+            unique: true);
+
+        migrationBuilder.CreateIndex(
             name: "IX_RefreshTokens_FamilyId",
             table: "RefreshTokens",
             column: "FamilyId");
@@ -427,6 +469,9 @@ public partial class _20261206021920_InitialCreate : Migration
 
         migrationBuilder.DropTable(
             name: "Notifications");
+
+        migrationBuilder.DropTable(
+            name: "ParticipationCertificates");
 
         migrationBuilder.DropTable(
             name: "RefreshTokens");

@@ -330,7 +330,6 @@ public sealed class ActivityManagementAndExportTests
         XNamespace ss = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         var sheetNames = workbookDoc.Descendants(ss + "sheet").Select(s => s.Attribute("name")?.Value).ToList();
         Assert.Equal(["TongQuan", "DanhSachSinhVien", "ThongKeKhoa"], sheetNames);
-
         var sheet1Text = string.Join("|", sheet1Doc.Descendants(ss + "t").Select(t => t.Value));
         var sheet1Values = sheet1Doc.Descendants(ss + "v").Select(v => v.Value).ToList();
 

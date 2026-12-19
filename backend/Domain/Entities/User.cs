@@ -24,6 +24,9 @@ public sealed class User : BaseEntity
     public Organization? Organization { get; private set; }
 
     public bool IsActive { get; private set; } = true;
+    public bool MustChangePassword { get; private set; }
+    public DateTimeOffset? InitialPasswordSentAt { get; private set; }
+    public string? LastPasswordEmailError { get; private set; }
 
     public ICollection<RefreshToken> RefreshTokens { get; private set; } = new List<RefreshToken>();
     public ICollection<Notification> Notifications { get; private set; } = new List<Notification>();
@@ -40,7 +43,8 @@ public sealed class User : BaseEntity
         UserRole role,
         string? studentCode,
         Guid? organizationId,
-        DateTimeOffset utcNow)
+        DateTimeOffset utcNow,
+        bool mustChangePassword = false)
         : base(id, utcNow)
     {
         FullName = fullName.Trim();
@@ -52,6 +56,7 @@ public sealed class User : BaseEntity
         NormalizedStudentCode = StudentCode?.ToUpperInvariant();
         OrganizationId = organizationId;
         IsActive = true;
+        MustChangePassword = mustChangePassword;
     }
 
     public static User CreateStudent(
@@ -60,7 +65,8 @@ public sealed class User : BaseEntity
         string studentCode,
         string passwordHash,
         DateTimeOffset utcNow,
-        Guid? id = null)
+        Guid? id = null,
+        bool mustChangePassword = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fullName);
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
@@ -75,7 +81,8 @@ public sealed class User : BaseEntity
             UserRole.Student,
             studentCode,
             organizationId: null,
-            utcNow);
+            utcNow,
+            mustChangePassword);
     }
 
     public static User CreateOrganizer(
@@ -125,6 +132,36 @@ public sealed class User : BaseEntity
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(newPasswordHash);
         PasswordHash = newPasswordHash;
+        Touch(utcNow);
+    }
+
+    public void SetTemporaryPassword(string newPasswordHash, DateTimeOffset utcNow)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newPasswordHash);
+        PasswordHash = newPasswordHash;
+        MustChangePassword = true;
+        Touch(utcNow);
+    }
+
+    public void CompletePasswordChange(string newPasswordHash, DateTimeOffset utcNow)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newPasswordHash);
+        PasswordHash = newPasswordHash;
+        MustChangePassword = false;
+        Touch(utcNow);
+    }
+
+    public void MarkPasswordEmailSent(DateTimeOffset utcNow)
+    {
+        InitialPasswordSentAt = utcNow;
+        LastPasswordEmailError = null;
+        Touch(utcNow);
+    }
+
+    public void MarkPasswordEmailFailed(string errorMessage, DateTimeOffset utcNow)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(errorMessage) ? "Gửi email thất bại." : errorMessage.Trim();
+        LastPasswordEmailError = trimmed.Length > 500 ? trimmed[..500] : trimmed;
         Touch(utcNow);
     }
 

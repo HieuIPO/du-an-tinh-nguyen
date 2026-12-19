@@ -1,7 +1,7 @@
 services:
   sqlserver:
-    # Lưu ý: cần kiểm tag CU cụ thể của SQL Server 2025 trên MCR nếu muốn ghim cố định thay cho 2025-latest
-    image: mcr.microsoft.com/mssql/server:2025-latest
+    # Pin SQL Server 2025 CU1/digest đã kiểm chứng; kiểm lại trước mỗi lần nâng cấp image.
+    image: mcr.microsoft.com/mssql/server:2025-CU1-ubuntu-24.04@sha256:698682bab57c02c42bc0aa274b158aeb242d8e9104149a7489628d5535805816
     container_name: volunteer-sqlserver
     restart: unless-stopped
     environment:
@@ -44,6 +44,14 @@ services:
       Database__AutoMigrateAndSeed: "${AUTO_MIGRATE_AND_SEED:-true}"
       SeedDevData: "${SEED_DEV_DATA:-false}"
       Cors__AllowedOrigins__0: "${APP_ORIGIN:-http://localhost:3000}"
+      Smtp__Host: "${SMTP_HOST:-}"
+      Smtp__Port: "${SMTP_PORT:-587}"
+      Smtp__EnableSsl: "${SMTP_ENABLE_SSL:-true}"
+      Smtp__Username: "${SMTP_USERNAME:-}"
+      Smtp__Password: "${SMTP_PASSWORD:-}"
+      Smtp__FromEmail: "${SMTP_FROM_EMAIL:-}"
+      Smtp__FromName: "${SMTP_FROM_NAME:-Cổng Tình Nguyện Sinh Viên}"
+      Smtp__AppLoginUrl: "${APP_ORIGIN:-http://localhost:3000}/dang-nhap"
     ports:
       - "${BACKEND_HOST_PORT:-5080}:8080"
     healthcheck:
@@ -70,7 +78,11 @@ services:
       APP_ORIGIN: "${APP_ORIGIN:-http://localhost:3000}"
     ports:
       - "${FRONTEND_HOST_PORT:-3000}:3000"
+    volumes:
+      - frontend_uploads:/app/.uploads
 
 volumes:
   sqlserver_data:
     name: volunteer_sqlserver_2025_data
+  frontend_uploads:
+    name: volunteer_frontend_uploads

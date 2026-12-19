@@ -1,8 +1,6 @@
 # Cổng hoạt động tình nguyện sinh viên — Nhóm 2
 
-Nhánh tích hợp `integration/backend-hieu` ghép backend Hậu/Huy và frontend Hiếu. Backend .NET 11 có một `ApplicationDbContext` cho xác thực, hoạt động, đăng ký, điểm danh, thông báo, phản hồi và báo cáo. Frontend Next.js 16 có các trang hai vai trò dùng API thật trong `DATA_MODE=api`; giao diện mẫu chỉ dành cho phát triển. **Đã build/test và kiểm thử một số luồng end-to-end qua giao diện `/browser` tích hợp với SQLExpress database dùng một lần.** Đã kiểm tra đăng nhập hai vai trò, phân quyền, hồ sơ, hoạt động, đăng ký/duyệt/từ chối, điểm danh QR thủ công, thông báo, phản hồi và tải XLSX. Chưa kiểm tra toàn bộ tình huống; không xem đây là bản sẵn sàng triển khai production.
-
-**Theo dõi việc đã làm/chưa làm:** [Tiến độ tích hợp dự án](docs/TIEN_DO_DU_AN.md). Cập nhật checklist này khi hoàn tất một việc và ghi kèm bằng chứng kiểm thử.
+Khung dự án để Hiếu làm frontend và Hậu tiếp tục backend. Frontend hiện có giao diện thiết kế lại cho hai không gian Sinh viên/Ban tổ chức, dữ liệu minh họa, điều hướng và các màn biểu mẫu/báo cáo. **Chưa có đăng nhập JWT/API/nghiệp vụ thật; thao tác lưu, duyệt, gửi, điểm danh và xuất dữ liệu chưa hoạt động.**
 
 ## Chạy frontend
 
@@ -21,10 +19,23 @@ Từ root có thể dùng `./Start-Frontend.ps1` trên máy đã chuẩn bị No
 
 ## Backend và cơ sở dữ liệu
 
-Yêu cầu .NET SDK 11.0.100 (`global.json`) và SQL Server. Các thông số kết nối, JWT và môi trường do backend cấu hình; dùng **cơ sở dữ liệu mới, rỗng, dành riêng cho development/test** trước khi bật chế độ tự khởi tạo dữ liệu. Không chạy seeder/EnsureCreated/migration trên cơ sở dữ liệu có dữ liệu người dùng. Các biến mẫu cho Docker nằm trong `.env.example`; không commit `.env` với mật khẩu. Khi backend chạy độc lập, chọn URL phù hợp với `DOTNET_API_URL` của frontend và tài khoản demo hợp lệ theo seeder hiện hành.
-
-> [!WARNING]
-> EF Core migration ban đầu chưa được tạo vì công cụ `dotnet-ef 11.0.0` không có sẵn và NuGet trực tuyến gặp lỗi TLS. `EnsureCreatedAsync()` chỉ phục vụ database development/test **mới và rỗng**, không nâng cấp schema đang dùng. Không triển khai production hoặc bật AutoMigrateAndSeed lên database hiện hữu trước khi nhóm tạo, kiểm thử và công bố migration an toàn. Docker daemon chưa chạy tại thời điểm kiểm chứng, nên Compose/image/healthcheck chưa được xác nhận bằng container thực tế. Chưa triển khai Azure hay dịch vụ có phí.
+```text
+backend/
+  Domain/          # Hậu tạo project nghiệp vụ miền
+  Application/     # Use case/interface, phụ thuộc Domain
+  Infrastructure/  # EF, repository, dịch vụ cài interface
+  WebAPI/          # Controller, DI, auth, middleware
+frontend/
+  src/app/         # App Router: auth, SV, BTC, form tạo/sửa mẫu, error/loading/404
+  src/components/  # Header/sidebar, card hoạt động, bảng, form, màn phụ, trạng thái
+  src/data/        # Dữ liệu mẫu, không phải dữ liệu Trường
+  src/lib/server/  # Session demo và adapter API server-only
+  src/types/       # DTO hợp đồng đề xuất
+  tests/           # Unit tests logic nền
+tests/backend/     # Hậu/Huy tạo test backend sau
+docs/              # Phạm vi khung, API, bàn giao và kiểm chứng
+global.json        # SDK .NET11.0.100 cho bước backend
+```
 
 ## Kiểm tra
 
@@ -45,7 +56,7 @@ Dùng trình duyệt tích hợp `/browser` (Chrome DevTools MCP riêng hiện k
 - Đã đạt: đăng nhập SV/BTC, profile lưu và tải lại, tìm kiếm/chi tiết, tạo/sửa hoạt động, chặn sai vai trò và sửa hoạt động khác đơn vị; đăng ký → duyệt/từ chối → điểm danh QR bằng mã dự phòng hoặc thủ công; thông báo/chuyển đã đọc, lịch sử, phản hồi, báo cáo và tải XLSX (chỉ xác minh tải tệp, chưa kiểm tra nội dung workbook). Trạng thái rỗng, đầu vào đăng nhập/mã QR sai và giao diện 375px đã thử. Nút đăng ký sau thành công, nhãn đơn, bảng tổng quan đúng đơn vị, checklist hoạt động đã chốt và textarea đã sửa rồi kiểm lại bằng trình duyệt.
 - Giới hạn: hoạt động tương lai không thể chốt hợp lệ nên chưa kiểm tra chốt mới từ đầu đến cuối; hoạt động đã chốt sẵn chỉ xác minh khóa thao tác/lịch sử. Chưa thử nộp tạo tài khoản mới; chưa kiểm tra E2E hết hạn access token/gia hạn/đăng xuất khi backend từ chối thu hồi. Camera thiết bị thật chưa kiểm tra; `BarcodeDetector` không hỗ trợ trong webview, mã dự phòng nhập tay đã hoạt động. Chưa bao phủ mọi tình huống 401/403/409 qua UI; thông báo ngăn đăng ký trùng và guard thời gian đã xác minh.
 
-Camera thiết bị thật cần HTTPS/quyền camera/BarcodeDetector; nếu môi trường không có, đánh dấu **chưa kiểm chứng**, không dùng các kiểm thử giả lập để khẳng định camera hoạt động.
+Các nút ghi dữ liệu bị tắt có chủ ý. Các module đã có giao diện minh họa theo bộ thiết kế chung; không tính là chức năng nghiệp vụ hoàn thành. Ảnh và logo trong `frontend/public/volunteer` được sao chép từ `volunteer_assets` do người dùng cung cấp (ảnh crop từ mockup, không phải ảnh gốc độ phân giải cao). Xem [phạm vi](docs/PHAM_VI_KHUNG.md) và [kiểm chứng](docs/walkthrough.md).
 
 ## Phạm vi và an toàn phiên
 

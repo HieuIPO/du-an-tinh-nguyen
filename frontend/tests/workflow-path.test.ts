@@ -132,3 +132,27 @@ test("closed, expired, or full activity blocks registration when not already reg
   });
   assert.equal(full.kind, "unavailable");
 });
+
+test("cancelled activity returns specific unavailable message even with cancelled registration", () => {
+  const withoutRegistration = evaluateActivityRegistrationState({
+    activity: { ...baseActivity, status: "cancelled" },
+    registration: null,
+    isDemo: false,
+    nowMs,
+  });
+  assert.deepEqual(withoutRegistration, {
+    kind: "unavailable",
+    message: "Hoạt động này đã bị Ban tổ chức hủy nên không còn mở đăng ký.",
+  });
+
+  const withCancelledRegistration = evaluateActivityRegistrationState({
+    activity: { ...baseActivity, status: "cancelled" },
+    registration: { status: "cancelled", decisionReason: null },
+    isDemo: false,
+    nowMs,
+  });
+  assert.deepEqual(withCancelledRegistration, {
+    kind: "unavailable",
+    message: "Hoạt động này đã bị Ban tổ chức hủy nên không còn mở đăng ký.",
+  });
+});

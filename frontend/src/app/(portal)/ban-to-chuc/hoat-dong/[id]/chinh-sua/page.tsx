@@ -1,20 +1,27 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ActivityManagementForm, ActivityStatusControls } from "@/components/activity-management-form";
-import { activityDetailPath } from "@/lib/activity-query";
-import { BackendError, fetchBackendJson } from "@/lib/server/api-client";
-import { getAccessToken, isDemoMode, requireRole } from "@/lib/server/session";
-import type { Activity } from "@/types/domain";
+import { ActivityEditor } from "@/components/activity-editor";
+import { AdminDataUnavailable } from "@/components/admin-data-unavailable";
+import { activityById } from "@/lib/server/activities";
+import { isApiMode, requireRole } from "@/lib/server/session";
 
-type Detail = Activity & { isOwnerOrganization: boolean };
-export default async function EditActivity({ params }: { params: Promise<{ id: string }> }) {
+export default async function EditActivityPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ created?: string; coverError?: string }>;
+}) {
   await requireRole("organizer");
   const { id } = await params;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
-  if (isDemoMode()) return <><div className="page-heading"><h1>Hoạt động mẫu</h1><Link href="/ban-to-chuc/hoat-dong">← Về danh sách</Link></div><section className="panel">Bản mẫu chỉ xem, không lưu thay đổi.</section></>;
-  let activity: Detail;
-  try { activity = await fetchBackendJson<Detail>(activityDetailPath(id), (await getAccessToken()) ?? ""); }
-  catch (error) { if (error instanceof BackendError && (error.status === 403 || error.status === 404)) notFound(); throw error; }
-  if (!activity.isOwnerOrganization) notFound();
-  return <><div className="page-heading"><p className="eyebrow">BAN TỔ CHỨC</p><h1>{activity.title}</h1><Link href="/ban-to-chuc/hoat-dong">← Về danh sách</Link></div>{activity.status === "completed" || activity.status === "cancelled" ? <section className="panel">Hoạt động đã hoàn thành hoặc hủy, không thể chỉnh sửa.</section> : <><ActivityManagementForm activity={activity} /><ActivityStatusControls activity={activity} /></>}</>;
+  const query = await searchParams;
+  const api = isApiMode();
+  if (!api) return <AdminDataUnavailable title="Chỉnh sửa hoạt động" />;
+  const activity = await activityById(id, "organizer");
+  if (!activity) notFound();
+  const initialNotice = query.created === "1"
+    ? query.coverError === "1"
+      ? { type: "error" as const, text: "Đã tạo hoạt động thành công, nhưng không thể tải ảnh bìa lên. Bạn có thể tải lại ảnh bên dưới." }
+      : { type: "success" as const, text: "Tạo hoạt động thành công." }
+    : null;
+  return <ActivityEditor activity={activity} apiMode={api} initialNotice={initialNotice} />;
 }

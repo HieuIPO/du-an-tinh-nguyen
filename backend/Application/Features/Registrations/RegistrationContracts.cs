@@ -13,7 +13,8 @@ public sealed record RegistrationResponse(
     DateTimeOffset? CheckedInAt,
     decimal? RecordedHours,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? CertificateId = null);
 
 public sealed record UpdateRegistrationStatusRequest(
     string Status,
@@ -27,7 +28,8 @@ public sealed record StudentHistoryItemResponse(
     DateTimeOffset StartsAt,
     DateTimeOffset EndsAt,
     string AttendanceStatus,
-    decimal RecordedHours);
+    decimal RecordedHours,
+    string? CertificateId = null);
 
 public sealed record StudentHistorySummaryResponse(
     decimal TotalConfirmedHours,

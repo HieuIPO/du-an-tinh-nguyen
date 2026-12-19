@@ -12,9 +12,11 @@ using Microsoft.IdentityModel.Tokens;
 using Volunteer.Application.Abstractions;
 using Volunteer.Application.Features.Attendance;
 using Volunteer.Application.Features.Auth;
+using Volunteer.Application.Features.Certificates;
 using Volunteer.Application.Features.Finalization;
 using Volunteer.Application.Features.Profile;
 using Volunteer.Application.Features.Registrations;
+using Volunteer.Application.Features.Students;
 using Volunteer.Infrastructure;
 using Volunteer.Infrastructure.Persistence;
 using Volunteer.Infrastructure.Persistence.Seed;
@@ -59,6 +61,8 @@ builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IRegistrationService, RegistrationService>();
 builder.Services.AddScoped<IAttendanceService, AttendanceService>();
 builder.Services.AddScoped<IFinalizationService, FinalizationService>();
+builder.Services.AddScoped<ICertificateService, CertificateService>();
+builder.Services.AddScoped<IStudentManagementService, StudentManagementService>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
 
@@ -248,6 +252,36 @@ app.UseCors("FrontendClient");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated == true
+        && string.Equals(context.User.FindFirst("must_change_password")?.Value, "true", StringComparison.OrdinalIgnoreCase))
+    {
+        var path = context.Request.Path.Value ?? string.Empty;
+        var allowed = path.Equals("/api/v1/auth/change-password", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/v1/auth/me", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/v1/auth/logout", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/v1/auth/refresh", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/health", StringComparison.OrdinalIgnoreCase);
+
+        if (!allowed)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            var problem = new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "Cần đổi mật khẩu lần đầu.",
+                Detail = "Bạn phải đổi mật khẩu tạm trước khi sử dụng hệ thống."
+            };
+            problem.Extensions["traceId"] = Activity.Current?.Id ?? context.TraceIdentifier;
+            await context.Response.WriteAsJsonAsync(problem, context.RequestAborted);
+            return;
+        }
+    }
+
+    await next();
+});
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions
 {

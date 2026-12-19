@@ -40,7 +40,8 @@ internal sealed class JwtTokenService(IOptions<JwtOptions> options) : IJwtTokenS
         {
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new("role", user.Role.ToWire())
+            new("role", user.Role.ToWire()),
+            new("must_change_password", user.MustChangePassword ? "true" : "false")
         };
 
         if (user.OrganizationId.HasValue)

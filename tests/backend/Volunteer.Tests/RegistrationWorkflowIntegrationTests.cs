@@ -89,24 +89,57 @@ public sealed class RegistrationWorkflowIntegrationTests
             new UpdateRegistrationStatusRequest("approved", null));
         Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
 
-        // Trước hạn đăng ký -> hủy đơn đã duyệt thành công.
-        var cancelBeforeDeadline = await studentClient.PatchAsJsonAsync(
+        // Đơn đã duyệt hủy không có lý do -> 400 BadRequest.
+        var cancelWithoutReason = await studentClient.PatchAsJsonAsync(
             $"/api/v1/registrations/{reg.Id}/status",
             new UpdateRegistrationStatusRequest("cancelled", null));
-        Assert.Equal(HttpStatusCode.OK, cancelBeforeDeadline.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, cancelWithoutReason.StatusCode);
 
-        // Đăng ký lại, duyệt lại, rồi tua đồng hồ qua hạn đăng ký (SampleOpenActivity deadline = now + 4 days).
+        // Trước giờ bắt đầu >= 24h, trước hạn đăng ký và có lý do >= 5 ký tự -> 200 OK.
+        var cancelBeforeDeadline = await studentClient.PatchAsJsonAsync(
+            $"/api/v1/registrations/{reg.Id}/status",
+            new UpdateRegistrationStatusRequest("cancelled", "Bận lịch thi đột xuất"));
+        Assert.Equal(HttpStatusCode.OK, cancelBeforeDeadline.StatusCode);
+        var cancelledBody = await cancelBeforeDeadline.Content.ReadFromJsonAsync<RegistrationResponse>();
+        Assert.Equal("Bận lịch thi đột xuất", cancelledBody?.DecisionReason);
+
+        // Đăng ký lại, duyệt lại, rồi tua đồng hồ vào trong khoảng < 24h trước StartsAt (SampleOpenActivity startsAt = now + 5 days).
         var reapply = await studentClient.PostAsync($"/api/v1/activities/{activityId}/registrations", null);
         var reg2 = await reapply.Content.ReadFromJsonAsync<RegistrationResponse>();
         await orgClient.PatchAsJsonAsync(
             $"/api/v1/registrations/{reg2!.Id}/status",
             new UpdateRegistrationStatusRequest("approved", null));
 
-        factory.Clock.Advance(TimeSpan.FromDays(4) + TimeSpan.FromMinutes(1));
-        var cancelAfterDeadline = await studentClient.PatchAsJsonAsync(
+        factory.Clock.Advance(TimeSpan.FromDays(4) + TimeSpan.FromHours(2));
+        var cancelWithin24Hours = await studentClient.PatchAsJsonAsync(
             $"/api/v1/registrations/{reg2.Id}/status",
-            new UpdateRegistrationStatusRequest("cancelled", null));
-        Assert.Equal(HttpStatusCode.Conflict, cancelAfterDeadline.StatusCode);
+            new UpdateRegistrationStatusRequest("cancelled", "Lý do hợp lệ nhưng quá muộn"));
+        Assert.Equal(HttpStatusCode.Conflict, cancelWithin24Hours.StatusCode);
+    }
+
+    [Fact]
+    public async Task Cancel_WhenActivityClosed_FailsWith409ForPendingAndApproved()
+    {
+        await using var factory = new VolunteerWebApplicationFactory();
+        using var studentClient = factory.CreateClient();
+        using var orgClient = factory.CreateClient();
+
+        await AuthenticateAsync(studentClient, "sinhvien.mau@volunteer.local", "Student@123");
+        await AuthenticateAsync(orgClient, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
+
+        var activityId = DevDataSeeder.SampleOpenActivityId;
+        var regResponse = await studentClient.PostAsync($"/api/v1/activities/{activityId}/registrations", null);
+        var reg = await regResponse.Content.ReadFromJsonAsync<RegistrationResponse>();
+
+        var close = await orgClient.PatchAsJsonAsync(
+            $"/api/v1/activities/{activityId}/status",
+            new { status = "closed" });
+        Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+
+        var cancelPendingWhenClosed = await studentClient.PatchAsJsonAsync(
+            $"/api/v1/registrations/{reg!.Id}/status",
+            new UpdateRegistrationStatusRequest("cancelled", "Hủy khi đóng"));
+        Assert.Equal(HttpStatusCode.Conflict, cancelPendingWhenClosed.StatusCode);
     }
 
     [Fact]
@@ -149,8 +182,8 @@ public sealed class RegistrationWorkflowIntegrationTests
         using var client1 = factory.CreateClient();
         using var client2 = factory.CreateClient();
 
-        await RegisterAndLoginStudentAsync(client1, "SVLAST01", "last1@example.edu.vn");
-        await RegisterAndLoginStudentAsync(client2, "SVLAST02", "last2@example.edu.vn");
+        await RegisterAndLoginStudentAsync(factory, client1, "SVLAST01", "last1@example.edu.vn");
+        await RegisterAndLoginStudentAsync(factory, client2, "SVLAST02", "last2@example.edu.vn");
 
         var tasks = new[]
         {
@@ -229,12 +262,14 @@ public sealed class RegistrationWorkflowIntegrationTests
         return activity.Id;
     }
 
-    private static async Task RegisterAndLoginStudentAsync(HttpClient client, string studentCode, string email)
+    private static async Task RegisterAndLoginStudentAsync(
+        VolunteerWebApplicationFactory factory,
+        HttpClient client,
+        string studentCode,
+        string email)
     {
-        var reg = await client.PostAsJsonAsync("/api/v1/auth/register",
-            new RegisterStudentRequest("Sinh Viên Test", studentCode, email, "Password123"));
-        reg.EnsureSuccessStatusCode();
-        await AuthenticateAsync(client, email, "Password123");
+        await factory.SeedStudentAsync("Sinh Viên Test", studentCode, email, "Password123");
+        await AuthenticateAsync(client, studentCode, "Password123");
     }
 
     private static async Task AuthenticateAsync(HttpClient client, string email, string password)

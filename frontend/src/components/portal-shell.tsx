@@ -1,21 +1,58 @@
 import type { ReactNode } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { Bell, ChevronDown, Landmark, LogOut, UserRound } from "lucide-react";
 import type { SessionUser } from "@/types/domain";
 import { signOut } from "@/app/actions";
-import { isDemoMode } from "@/lib/server/session";
+import { isApiMode } from "@/lib/server/session";
 import { Brand } from "./brand";
 import { NavLinks } from "./nav-links";
+import { MobileNav } from "./mobile-nav";
 
 export function PortalShell({ user, children }: { user: SessionUser; children: ReactNode }) {
-  const roleName = user.role === "student" ? "Sinh viên" : "Ban tổ chức";
+  const student = user.role === "student";
+  const prefix = student ? "/sinh-vien" : "/ban-to-chuc";
+  const signOutLabel = isApiMode() ? "Đăng xuất" : "Thoát bản mẫu";
   return <>
     <a href="#noi-dung" className="skip-link">Đến nội dung chính</a>
-    <header className="topbar"><Brand /><div className="account"><span><strong>{user.fullName}</strong><small>{roleName}</small></span><form action={signOut}><button className="button button-text">{isDemoMode() ? "Thoát bản mẫu" : "Đăng xuất"}</button></form></div></header>
-    <div className="portal-grid">
-      <aside className="sidebar"><p className="nav-caption">KHÔNG GIAN {roleName.toLocaleUpperCase("vi-VN")}</p><nav aria-label="Điều hướng chính"><NavLinks role={user.role} /></nav><p className="sidebar-note">Nhóm 2<br />Công nghệ Web &amp;<br />Quản lý dự án phần mềm</p></aside>
-      <div className="portal-main"><details className="mobile-menu"><summary>Menu {roleName}</summary><nav aria-label="Điều hướng trên điện thoại"><NavLinks role={user.role} /></nav></details>
-        {isDemoMode() && <div className="preview-banner"><span className="pill">Dữ liệu mẫu</span> Bản xem trước giao diện. Các thao tác ghi dữ liệu đang tắt.</div>}
+    <div className={`portal ${student ? "portal-student" : "portal-organizer"}`}>
+      {!student && (
+        <aside className="organizer-sidebar">
+          <Brand />
+          <nav aria-label="Điều hướng Ban tổ chức"><NavLinks role="organizer" /></nav>
+          <div className="sidebar-art" aria-hidden="true">
+            <Image src="/volunteer/sidebar-art.png" width={256} height={340} alt="" priority />
+          </div>
+        </aside>
+      )}
+      <div className="portal-right">
+        <header className="topbar">
+          {student ? (
+            <div className="topbar-inner">
+              <MobileNav role={user.role} />
+              <Brand />
+              <nav className="student-nav" aria-label="Điều hướng Sinh viên"><NavLinks role="student" primaryOnly /></nav>
+              <div className="account-actions">
+                <Link className="icon-action" href={`${prefix}/thong-bao`} aria-label="Thông báo"><Bell size={21} /><span className="notification-dot" /></Link>
+                <details className="account-menu"><summary aria-label={`Mở menu tài khoản của ${user.fullName}`}><span className="avatar"><UserRound size={19} /></span><span className="account-name"><strong>{user.fullName}</strong><small>Sinh viên</small></span><ChevronDown className="account-chevron" size={15} aria-hidden="true" /></summary><div className="account-dropdown"><Link href="/sinh-vien/ho-so"><UserRound size={17} />Hồ sơ</Link><Link href={`${prefix}/thong-bao`}><Bell size={17} />Thông báo</Link><form action={signOut}><button type="submit"><LogOut size={17} />{signOutLabel}</button></form></div></details>
+              </div>
+            </div>
+          ) : (
+            <>
+              <MobileNav role={user.role} />
+              <div className="organization-name">
+                <span className="org-header-icon" aria-hidden="true"><Landmark size={17} /></span>
+                <span>{user.organizationName}</span>
+              </div>
+              <div className="account-actions">
+                <Link className="icon-action" href={`${prefix}/thong-bao`} aria-label="Thông báo"><Bell size={21} /></Link>
+                <details className="account-menu"><summary aria-label={`Mở menu tài khoản của ${user.fullName}`}><span className="avatar"><UserRound size={19} /></span><span className="account-name"><strong>{user.fullName}</strong><small>Ban tổ chức</small></span><ChevronDown className="account-chevron" size={15} aria-hidden="true" /></summary><div className="account-dropdown"><Link href={`${prefix}/thong-bao`}><Bell size={17} />Thông báo</Link><form action={signOut}><button type="submit"><LogOut size={17} />{signOutLabel}</button></form></div></details>
+              </div>
+            </>
+          )}
+        </header>
         <main id="noi-dung" className="main-content">{children}</main>
-        <footer className="app-footer">Hoạt động sinh viên, bản khởi tạo của Nhóm 2.</footer>
+        {student && <footer className="app-footer">© 2026 Tình nguyện sinh viên · Đoàn Trường Đại học Đồng Tháp</footer>}
       </div>
     </div>
   </>;

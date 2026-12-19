@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Volunteer.Application.Abstractions;
 using Volunteer.Application.Common;
 using Volunteer.Domain.Entities;
@@ -10,7 +11,8 @@ public interface IAuthService
     Task<Result<AuthTokensResponse>> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default);
     Task<Result<AuthTokensResponse>> RefreshAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default);
     Task<Result> LogoutAsync(LogoutRequest request, CancellationToken cancellationToken = default);
-    Task<Result> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default);
+    Task<Result<AuthTokensResponse>> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default);
+    Task<Result<ForgotPasswordResponse>> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default);
     Task<Result<AuthMeResponse>> GetCurrentUserAsync(CancellationToken cancellationToken = default);
 }
 
@@ -21,133 +23,65 @@ public sealed class AuthService(
     IPasswordHasher passwordHasher,
     IJwtTokenService jwtTokenService,
     ICurrentUser currentUser,
-    IDateTimeProvider dateTimeProvider) : IAuthService
+    IDateTimeProvider dateTimeProvider,
+    IEmailService emailService,
+    ITemporaryPasswordGenerator temporaryPasswordGenerator,
+    ILogger<AuthService> logger) : IAuthService
 {
     private const int MinPasswordLength = 8;
     private const int MaxPasswordLength = 128;
 
-    public async Task<Result<RegisteredUserResponse>> RegisterStudentAsync(
+    public Task<Result<RegisteredUserResponse>> RegisterStudentAsync(
         RegisterStudentRequest request,
         CancellationToken cancellationToken = default)
     {
-        var fullName = request.FullName?.Trim() ?? string.Empty;
-        if (fullName.Length < 2 || fullName.Length > 150)
-        {
-            return Result<RegisteredUserResponse>.Failure(
-                ErrorKind.Validation,
-                "Họ tên không hợp lệ.",
-                "Họ và tên phải có độ dài từ 2 đến 150 ký tự.");
-        }
-
-        if (!InputValidator.IsValidStudentCode(request.StudentCode))
-        {
-            return Result<RegisteredUserResponse>.Failure(
-                ErrorKind.Validation,
-                "Mã sinh viên không hợp lệ.",
-                "Mã sinh viên phải gồm 6 đến 15 ký tự chữ cái hoặc chữ số.");
-        }
-
-        if (!InputValidator.IsValidEmail(request.Email))
-        {
-            return Result<RegisteredUserResponse>.Failure(
-                ErrorKind.Validation,
-                "Email không hợp lệ.",
-                "Vui lòng nhập địa chỉ email đúng định dạng.");
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Password)
-            || request.Password.Length < MinPasswordLength
-            || request.Password.Length > MaxPasswordLength)
-        {
-            return Result<RegisteredUserResponse>.Failure(
-                ErrorKind.Validation,
-                "Mật khẩu không hợp lệ.",
-                $"Mật khẩu phải có độ dài từ {MinPasswordLength} đến {MaxPasswordLength} ký tự.");
-        }
-
-        var normalizedEmail = request.Email.Trim().ToUpperInvariant();
-        if (await userRepository.ExistsByNormalizedEmailAsync(normalizedEmail, cancellationToken))
-        {
-            return Result<RegisteredUserResponse>.Failure(
-                ErrorKind.Conflict,
-                "Email đã được sử dụng.",
-                "Địa chỉ email này đã tồn tại trong hệ thống.");
-        }
-
-        var normalizedStudentCode = request.StudentCode.Trim().ToUpperInvariant();
-        if (await userRepository.ExistsByNormalizedStudentCodeAsync(normalizedStudentCode, cancellationToken))
-        {
-            return Result<RegisteredUserResponse>.Failure(
-                ErrorKind.Conflict,
-                "Mã sinh viên đã tồn tại.",
-                "Mã sinh viên này đã được đăng ký tài khoản.");
-        }
-
-        var utcNow = dateTimeProvider.UtcNow;
-        var student = User.CreateStudent(
-            fullName,
-            request.Email.Trim(),
-            request.StudentCode.Trim(),
-            passwordHash: "pending-hash",
-            utcNow);
-
-        var passwordHash = passwordHasher.HashPassword(student, request.Password);
-        student.ChangePassword(passwordHash, utcNow);
-
-        await userRepository.AddAsync(student, cancellationToken);
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (UniqueConstraintException ex)
-        {
-            if (ex.ConstraintHint?.Contains("NormalizedStudentCode", StringComparison.OrdinalIgnoreCase) == true
-                || await userRepository.ExistsByNormalizedStudentCodeAsync(normalizedStudentCode, cancellationToken))
-            {
-                return Result<RegisteredUserResponse>.Failure(
-                    ErrorKind.Conflict,
-                    "Mã sinh viên đã tồn tại.",
-                    "Mã sinh viên này đã được đăng ký tài khoản.");
-            }
-
-            return Result<RegisteredUserResponse>.Failure(
-                ErrorKind.Conflict,
-                "Email đã được sử dụng.",
-                "Địa chỉ email này đã tồn tại trong hệ thống.");
-        }
-
-        return Result<RegisteredUserResponse>.Success(new RegisteredUserResponse(
-            student.Id.ToString(),
-            student.FullName,
-            student.Email,
-            student.StudentCode!,
-            student.Role.ToWire()));
+        return Task.FromResult(Result<RegisteredUserResponse>.Failure(
+            ErrorKind.Forbidden,
+            "Chức năng đăng ký đã đóng.",
+            "Sinh viên không tự đăng ký tài khoản. Vui lòng sử dụng tài khoản do Ban tổ chức cấp."));
     }
 
     public async Task<Result<AuthTokensResponse>> LoginAsync(
         LoginRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
+        var identifier = request.EffectiveIdentifier.Trim();
+        if (string.IsNullOrWhiteSpace(identifier) || string.IsNullOrWhiteSpace(request.Password))
         {
             return Result<AuthTokensResponse>.Failure(
                 ErrorKind.Validation,
                 "Thiếu thông tin đăng nhập.",
-                "Vui lòng nhập đầy đủ email và mật khẩu.");
+                "Vui lòng nhập đầy đủ mã sinh viên (hoặc email) và mật khẩu.");
         }
 
-        var normalizedEmail = request.Email.Trim().ToUpperInvariant();
-        var user = await userRepository.GetByNormalizedEmailAsync(
-            normalizedEmail,
-            includeOrganization: true,
-            cancellationToken);
+        var normalized = identifier.ToUpperInvariant();
+        User? user;
+        if (identifier.Contains('@', StringComparison.Ordinal))
+        {
+            user = await userRepository.GetByNormalizedEmailAsync(
+                normalized,
+                includeOrganization: true,
+                cancellationToken);
+        }
+        else
+        {
+            user = await userRepository.GetByNormalizedStudentCodeAsync(
+                normalized,
+                includeOrganization: true,
+                cancellationToken);
+
+            user ??= await userRepository.GetByNormalizedEmailAsync(
+                normalized,
+                includeOrganization: true,
+                cancellationToken);
+        }
 
         if (user is null || !user.IsActive || !passwordHasher.VerifyPassword(user, user.PasswordHash, request.Password))
         {
             return Result<AuthTokensResponse>.Failure(
                 ErrorKind.Unauthorized,
                 "Đăng nhập thất bại.",
-                "Email hoặc mật khẩu không đúng.");
+                "Mã sinh viên/email hoặc mật khẩu không đúng.");
         }
 
         var tokens = await IssueTokenPairAsync(user, familyId: Guid.NewGuid(), cancellationToken);
@@ -203,7 +137,7 @@ public sealed class AuthService(
     private AuthTokensResponse BuildRotatedTokenResponse(User user, string rawRefreshToken, DateTimeOffset utcNow)
     {
         var accessToken = jwtTokenService.GenerateAccessToken(user, utcNow);
-        return new AuthTokensResponse(accessToken.Token, rawRefreshToken, accessToken.ExpiresAt);
+        return new AuthTokensResponse(accessToken.Token, rawRefreshToken, accessToken.ExpiresAt, user.MustChangePassword);
     }
 
     public async Task<Result> LogoutAsync(LogoutRequest request, CancellationToken cancellationToken = default)
@@ -243,16 +177,16 @@ public sealed class AuthService(
         return Result.Success();
     }
 
-    public async Task<Result> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
+    public async Task<Result<AuthTokensResponse>> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken cancellationToken = default)
     {
         if (!currentUser.IsAuthenticated || currentUser.UserId is null)
         {
-            return Result.Failure(ErrorKind.Unauthorized, "Chưa xác thực.", "Vui lòng đăng nhập.");
+            return Result<AuthTokensResponse>.Failure(ErrorKind.Unauthorized, "Chưa xác thực.", "Vui lòng đăng nhập.");
         }
 
         if (string.IsNullOrWhiteSpace(request.CurrentPassword) || string.IsNullOrWhiteSpace(request.NewPassword))
         {
-            return Result.Failure(
+            return Result<AuthTokensResponse>.Failure(
                 ErrorKind.Validation,
                 "Thiếu dữ liệu mật khẩu.",
                 "Vui lòng nhập mật khẩu hiện tại và mật khẩu mới.");
@@ -260,7 +194,7 @@ public sealed class AuthService(
 
         if (request.NewPassword.Length < MinPasswordLength || request.NewPassword.Length > MaxPasswordLength)
         {
-            return Result.Failure(
+            return Result<AuthTokensResponse>.Failure(
                 ErrorKind.Validation,
                 "Mật khẩu mới không hợp lệ.",
                 $"Mật khẩu mới phải có độ dài từ {MinPasswordLength} đến {MaxPasswordLength} ký tự.");
@@ -268,21 +202,21 @@ public sealed class AuthService(
 
         if (string.Equals(request.CurrentPassword, request.NewPassword, StringComparison.Ordinal))
         {
-            return Result.Failure(
+            return Result<AuthTokensResponse>.Failure(
                 ErrorKind.Validation,
                 "Mật khẩu mới trùng mật khẩu cũ.",
                 "Mật khẩu mới phải khác mật khẩu hiện tại.");
         }
 
-        var user = await userRepository.GetByIdAsync(currentUser.UserId.Value, includeOrganization: false, cancellationToken);
+        var user = await userRepository.GetByIdAsync(currentUser.UserId.Value, includeOrganization: true, cancellationToken);
         if (user is null || !user.IsActive)
         {
-            return Result.Failure(ErrorKind.Unauthorized, "Tài khoản không hợp lệ.", "Không tìm thấy tài khoản hoạt động.");
+            return Result<AuthTokensResponse>.Failure(ErrorKind.Unauthorized, "Tài khoản không hợp lệ.", "Không tìm thấy tài khoản hoạt động.");
         }
 
         if (!passwordHasher.VerifyPassword(user, user.PasswordHash, request.CurrentPassword))
         {
-            return Result.Failure(
+            return Result<AuthTokensResponse>.Failure(
                 ErrorKind.Validation,
                 "Mật khẩu hiện tại không đúng.",
                 "Mật khẩu hiện tại không khớp.");
@@ -290,7 +224,7 @@ public sealed class AuthService(
 
         var utcNow = dateTimeProvider.UtcNow;
         var newHash = passwordHasher.HashPassword(user, request.NewPassword);
-        user.ChangePassword(newHash, utcNow);
+        user.CompletePasswordChange(newHash, utcNow);
 
         var activeTokens = await refreshTokenRepository.GetActiveByUserIdAsync(user.Id, cancellationToken);
         foreach (var token in activeTokens)
@@ -298,8 +232,67 @@ public sealed class AuthService(
             token.Revoke(utcNow, "PasswordChanged");
         }
 
+        var freshTokens = await IssueTokenPairAsync(user, familyId: Guid.NewGuid(), cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Success();
+        return Result<AuthTokensResponse>.Success(freshTokens);
+    }
+
+    public async Task<Result<ForgotPasswordResponse>> ForgotPasswordAsync(
+        ForgotPasswordRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var identifier = request.Identifier?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(identifier))
+        {
+            return Result<ForgotPasswordResponse>.Failure(
+                ErrorKind.Validation,
+                "Thiếu thông tin tài khoản.",
+                "Vui lòng nhập mã sinh viên hoặc email.");
+        }
+
+        const string genericMessage = "Nếu tài khoản tồn tại trong hệ thống, mật khẩu tạm mới đã được gửi tới email đã đăng ký.";
+        var normalized = identifier.ToUpperInvariant();
+
+        var user = identifier.Contains('@', StringComparison.Ordinal)
+            ? await userRepository.GetByNormalizedEmailAsync(normalized, includeOrganization: false, cancellationToken)
+            : await userRepository.GetByNormalizedStudentCodeAsync(normalized, includeOrganization: false, cancellationToken)
+              ?? await userRepository.GetByNormalizedEmailAsync(normalized, includeOrganization: false, cancellationToken);
+
+        if (user is not null && user.IsActive)
+        {
+            var utcNow = dateTimeProvider.UtcNow;
+            var tempPassword = temporaryPasswordGenerator.Generate();
+            var tempHash = passwordHasher.HashPassword(user, tempPassword);
+            user.SetTemporaryPassword(tempHash, utcNow);
+
+            var activeTokens = await refreshTokenRepository.GetActiveByUserIdAsync(user.Id, cancellationToken);
+            foreach (var token in activeTokens)
+            {
+                token.Revoke(utcNow, "PasswordReset");
+            }
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+
+            try
+            {
+                await emailService.SendPasswordResetEmailAsync(
+                    user.Email,
+                    user.FullName,
+                    user.StudentCode ?? user.Email,
+                    tempPassword,
+                    cancellationToken);
+                user.MarkPasswordEmailSent(dateTimeProvider.UtcNow);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Không thể gửi email quên mật khẩu cho tài khoản {UserId}", user.Id);
+                user.MarkPasswordEmailFailed(ex.Message, dateTimeProvider.UtcNow);
+            }
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return Result<ForgotPasswordResponse>.Success(new ForgotPasswordResponse(genericMessage));
     }
 
     public async Task<Result<AuthMeResponse>> GetCurrentUserAsync(CancellationToken cancellationToken = default)
@@ -320,7 +313,8 @@ public sealed class AuthService(
             user.FullName,
             user.Role.ToWire(),
             user.OrganizationId?.ToString(),
-            user.Organization?.Name));
+            user.Organization?.Name,
+            user.MustChangePassword));
     }
 
     private Task<AuthTokensResponse> IssueTokenPairAsync(
@@ -347,17 +341,22 @@ public sealed class AuthService(
             utcNow.Add(jwtTokenService.RefreshTokenLifetime),
             utcNow);
 
-        return PersistAndBuildResponseAsync(refreshTokenEntity, accessToken, rawRefreshToken, cancellationToken);
+        return PersistAndBuildResponseAsync(refreshTokenEntity, accessToken, rawRefreshToken, user.MustChangePassword, cancellationToken);
     }
 
     private async Task<AuthTokensResponse> PersistAndBuildResponseAsync(
         RefreshToken refreshTokenEntity,
         IssuedAccessToken accessToken,
         string rawRefreshToken,
+        bool mustChangePassword,
         CancellationToken cancellationToken)
     {
         await refreshTokenRepository.AddAsync(refreshTokenEntity, cancellationToken);
-        return new AuthTokensResponse(accessToken.Token, rawRefreshToken, accessToken.ExpiresAt);
+        return new AuthTokensResponse(
+            accessToken.Token,
+            rawRefreshToken,
+            accessToken.ExpiresAt,
+            mustChangePassword);
     }
 
     private async Task RevokeFamilyTokensAsync(

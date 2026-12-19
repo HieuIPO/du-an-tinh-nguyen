@@ -1,0 +1,422 @@
+using Microsoft.Extensions.Logging;
+using Volunteer.Application.Abstractions;
+using Volunteer.Application.Common;
+using Volunteer.Application.Reports;
+using Volunteer.Domain.Entities;
+using Volunteer.Domain.Enums;
+
+namespace Volunteer.Application.Features.Students;
+
+public interface IStudentManagementService
+{
+    Task<Result<StudentManagementListResponse>> GetStudentsAsync(
+        string? search,
+        string? status,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Result<ExportedFileResult> GenerateImportTemplate();
+
+    Task<Result<ImportStudentsResult>> ImportStudentsAsync(
+        Stream fileStream,
+        string fileName,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<SendInitialPasswordsResult>> SendInitialPasswordsAsync(
+        SendInitialPasswordsRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ResetStudentPasswordResult>> ResetStudentPasswordAsync(
+        Guid studentId,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed class StudentManagementService(
+    IUserRepository userRepository,
+    IRefreshTokenRepository refreshTokenRepository,
+    IUnitOfWork unitOfWork,
+    IPasswordHasher passwordHasher,
+    ITemporaryPasswordGenerator temporaryPasswordGenerator,
+    IStudentFileParser studentFileParser,
+    IEmailService emailService,
+    ICurrentUser currentUser,
+    IDateTimeProvider dateTimeProvider,
+    ILogger<StudentManagementService> logger) : IStudentManagementService
+{
+    private const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    public async Task<Result<StudentManagementListResponse>> GetStudentsAsync(
+        string? search,
+        string? status,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var guard = EnsureOrganizer();
+        if (!guard.IsSuccess)
+        {
+            return Result<StudentManagementListResponse>.Failure(guard.Error!.Kind, guard.Error.Title, guard.Error.Detail);
+        }
+
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var queryResult = await userRepository.GetStudentsPagedAsync(search, status, page, pageSize, cancellationToken);
+        var items = queryResult.Paged.Items.Select(u => new StudentAccountItem(
+            u.Id.ToString(),
+            u.StudentCode ?? string.Empty,
+            u.FullName,
+            u.Email,
+            u.ClassName,
+            u.Faculty,
+            u.PhoneNumber,
+            u.MustChangePassword,
+            u.InitialPasswordSentAt,
+            u.LastPasswordEmailError,
+            ResolvePasswordStatus(u),
+            u.CreatedAt)).ToList();
+
+        return Result<StudentManagementListResponse>.Success(new StudentManagementListResponse(
+            new PagedResult<StudentAccountItem>(items, queryResult.Paged.Page, queryResult.Paged.PageSize, queryResult.Paged.TotalCount),
+            new StudentSummaryStats(
+                queryResult.TotalStudents,
+                queryResult.UnsentCount,
+                queryResult.SentPendingChangeCount,
+                queryResult.FailedCount,
+                queryResult.ActiveChangedCount)));
+    }
+
+    public Result<ExportedFileResult> GenerateImportTemplate()
+    {
+        var guard = EnsureOrganizer();
+        if (!guard.IsSuccess)
+        {
+            return Result<ExportedFileResult>.Failure(guard.Error!.Kind, guard.Error.Title, guard.Error.Detail);
+        }
+
+        var bytes = studentFileParser.GenerateTemplateXlsx();
+        return Result<ExportedFileResult>.Success(new ExportedFileResult(
+            bytes,
+            XlsxContentType,
+            "mau-nhap-sinh-vien.xlsx"));
+    }
+
+    public async Task<Result<ImportStudentsResult>> ImportStudentsAsync(
+        Stream fileStream,
+        string fileName,
+        CancellationToken cancellationToken = default)
+    {
+        var guard = EnsureOrganizer();
+        if (!guard.IsSuccess)
+        {
+            return Result<ImportStudentsResult>.Failure(guard.Error!.Kind, guard.Error.Title, guard.Error.Detail);
+        }
+
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return Result<ImportStudentsResult>.Failure(ErrorKind.Validation, "Thiếu tên file.", "Vui lòng chọn file .xlsx hoặc .csv.");
+        }
+
+        var parseResult = studentFileParser.Parse(fileStream, fileName);
+        if (!string.IsNullOrWhiteSpace(parseResult.ErrorMessage))
+        {
+            return Result<ImportStudentsResult>.Failure(ErrorKind.Validation, "File không hợp lệ.", parseResult.ErrorMessage);
+        }
+
+        var candidateEmails = parseResult.Rows
+            .Select(r => r.Email.Trim().ToUpperInvariant())
+            .Where(e => !string.IsNullOrEmpty(e))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var candidateCodes = parseResult.Rows
+            .Select(r => r.StudentCode.Trim().ToUpperInvariant())
+            .Where(c => !string.IsNullOrEmpty(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var (existingEmails, existingCodes) = await userRepository.GetExistingStudentKeysAsync(
+            candidateEmails,
+            candidateCodes,
+            cancellationToken);
+
+        var seenEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var errors = new List<ImportStudentRowError>();
+        var createdUsers = new List<User>();
+        var utcNow = dateTimeProvider.UtcNow;
+
+        foreach (var row in parseResult.Rows)
+        {
+            var code = row.StudentCode.Trim();
+            var fullName = row.FullName.Trim();
+            var email = row.Email.Trim();
+
+            var validationError = ValidateRow(row, code, fullName, email);
+            if (validationError is not null)
+            {
+                errors.Add(new ImportStudentRowError(row.RowNumber, code, email, validationError));
+                continue;
+            }
+
+            var normalizedCode = code.ToUpperInvariant();
+            var normalizedEmail = email.ToUpperInvariant();
+
+            if (!seenCodes.Add(normalizedCode))
+            {
+                errors.Add(new ImportStudentRowError(row.RowNumber, code, email, "Mã sinh viên bị trùng ngay trong file tải lên."));
+                continue;
+            }
+
+            if (!seenEmails.Add(normalizedEmail))
+            {
+                errors.Add(new ImportStudentRowError(row.RowNumber, code, email, "Email bị trùng ngay trong file tải lên."));
+                continue;
+            }
+
+            if (existingCodes.Contains(normalizedCode))
+            {
+                errors.Add(new ImportStudentRowError(row.RowNumber, code, email, "Mã sinh viên đã tồn tại trong hệ thống."));
+                continue;
+            }
+
+            if (existingEmails.Contains(normalizedEmail))
+            {
+                errors.Add(new ImportStudentRowError(row.RowNumber, code, email, "Email đã được sử dụng trong hệ thống."));
+                continue;
+            }
+
+            // Tạo mật khẩu ngẫu nhiên không lộ ra ngoài; khi bấm "Gửi mật khẩu lần đầu" sẽ cấp mật khẩu tạm mới gửi qua email.
+            var student = User.CreateStudent(
+                fullName,
+                email,
+                code,
+                passwordHash: "pending-hash",
+                utcNow,
+                mustChangePassword: true);
+
+            student.UpdateProfile(fullName, row.ClassName, row.Faculty, row.PhoneNumber, utcNow);
+            var unissuedSecret = temporaryPasswordGenerator.Generate(16);
+            student.SetTemporaryPassword(passwordHasher.HashPassword(student, unissuedSecret), utcNow);
+
+            createdUsers.Add(student);
+        }
+
+        foreach (var student in createdUsers)
+        {
+            await userRepository.AddAsync(student, cancellationToken);
+        }
+
+        if (createdUsers.Count > 0)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return Result<ImportStudentsResult>.Success(new ImportStudentsResult(
+            parseResult.Rows.Count,
+            createdUsers.Count,
+            errors.Count,
+            errors));
+    }
+
+    public async Task<Result<SendInitialPasswordsResult>> SendInitialPasswordsAsync(
+        SendInitialPasswordsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var guard = EnsureOrganizer();
+        if (!guard.IsSuccess)
+        {
+            return Result<SendInitialPasswordsResult>.Failure(guard.Error!.Kind, guard.Error.Title, guard.Error.Detail);
+        }
+
+        var mode = request.Mode?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (mode is not ("unsent" or "failed" or "selected"))
+        {
+            return Result<SendInitialPasswordsResult>.Failure(
+                ErrorKind.Validation,
+                "Chế độ gửi không hợp lệ.",
+                "Chế độ gửi phải là unsent, failed hoặc selected.");
+        }
+
+        if (mode == "selected" && (request.StudentIds is null || request.StudentIds.Count == 0))
+        {
+            return Result<SendInitialPasswordsResult>.Failure(
+                ErrorKind.Validation,
+                "Chưa chọn sinh viên.",
+                "Vui lòng chọn ít nhất một sinh viên để gửi mật khẩu lần đầu.");
+        }
+
+        var targets = await userRepository.GetStudentsForInitialPasswordAsync(mode, request.StudentIds, cancellationToken);
+        var sentCount = 0;
+        var failures = new List<PasswordEmailFailureItem>();
+
+        foreach (var student in targets)
+        {
+            var utcNow = dateTimeProvider.UtcNow;
+            var tempPassword = temporaryPasswordGenerator.Generate();
+            var hash = passwordHasher.HashPassword(student, tempPassword);
+            student.SetTemporaryPassword(hash, utcNow);
+
+            // Lưu mật khẩu hash trước khi gửi mail để đảm bảo sinh viên nhận được đúng mật khẩu đã lưu
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+
+            try
+            {
+                await emailService.SendInitialPasswordEmailAsync(
+                    student.Email,
+                    student.FullName,
+                    student.StudentCode ?? student.Email,
+                    tempPassword,
+                    cancellationToken);
+
+                student.MarkPasswordEmailSent(dateTimeProvider.UtcNow);
+                sentCount++;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Gửi mật khẩu lần đầu thất bại cho sinh viên {StudentCode}", student.StudentCode);
+                student.MarkPasswordEmailFailed(ex.Message, dateTimeProvider.UtcNow);
+                failures.Add(new PasswordEmailFailureItem(
+                    student.Id.ToString(),
+                    student.StudentCode ?? string.Empty,
+                    student.Email,
+                    ex.Message));
+            }
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return Result<SendInitialPasswordsResult>.Success(new SendInitialPasswordsResult(
+            targets.Count,
+            sentCount,
+            failures.Count,
+            failures));
+    }
+
+    public async Task<Result<ResetStudentPasswordResult>> ResetStudentPasswordAsync(
+        Guid studentId,
+        CancellationToken cancellationToken = default)
+    {
+        var guard = EnsureOrganizer();
+        if (!guard.IsSuccess)
+        {
+            return Result<ResetStudentPasswordResult>.Failure(guard.Error!.Kind, guard.Error.Title, guard.Error.Detail);
+        }
+
+        var student = await userRepository.GetByIdAsync(studentId, includeOrganization: false, cancellationToken);
+        if (student is null || student.Role != UserRole.Student || !student.IsActive)
+        {
+            return Result<ResetStudentPasswordResult>.Failure(
+                ErrorKind.NotFound,
+                "Không tìm thấy sinh viên.",
+                "Không tìm thấy tài khoản sinh viên đang hoạt động.");
+        }
+
+        var utcNow = dateTimeProvider.UtcNow;
+        var tempPassword = temporaryPasswordGenerator.Generate();
+        var hash = passwordHasher.HashPassword(student, tempPassword);
+        student.SetTemporaryPassword(hash, utcNow);
+
+        var activeTokens = await refreshTokenRepository.GetActiveByUserIdAsync(student.Id, cancellationToken);
+        foreach (var token in activeTokens)
+        {
+            token.Revoke(utcNow, "AdminPasswordReset");
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        var emailSent = false;
+        string? errorMessage = null;
+        try
+        {
+            await emailService.SendPasswordResetEmailAsync(
+                student.Email,
+                student.FullName,
+                student.StudentCode ?? student.Email,
+                tempPassword,
+                cancellationToken);
+            student.MarkPasswordEmailSent(dateTimeProvider.UtcNow);
+            emailSent = true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Cấp lại mật khẩu qua email thất bại cho sinh viên {StudentCode}", student.StudentCode);
+            student.MarkPasswordEmailFailed(ex.Message, dateTimeProvider.UtcNow);
+            errorMessage = ex.Message;
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return Result<ResetStudentPasswordResult>.Success(new ResetStudentPasswordResult(
+            student.Id.ToString(),
+            student.StudentCode ?? string.Empty,
+            student.Email,
+            emailSent,
+            errorMessage));
+    }
+
+    private Result EnsureOrganizer()
+    {
+        if (!currentUser.IsAuthenticated || currentUser.UserId is null)
+        {
+            return Result.Failure(ErrorKind.Unauthorized, "Chưa xác thực.", "Vui lòng đăng nhập.");
+        }
+
+        if (currentUser.Role != UserRole.Organizer || currentUser.OrganizationId is null)
+        {
+            return Result.Failure(ErrorKind.Forbidden, "Không có quyền truy cập.", "Chỉ Ban tổ chức mới có quyền quản lý tài khoản sinh viên.");
+        }
+
+        return Result.Success();
+    }
+
+    private static string? ValidateRow(ParsedStudentRow row, string code, string fullName, string email)
+    {
+        if (!InputValidator.IsValidStudentCode(code))
+        {
+            return "Mã sinh viên phải gồm 6 đến 15 ký tự chữ cái hoặc chữ số.";
+        }
+
+        if (fullName.Length < 2 || fullName.Length > 150)
+        {
+            return "Họ và tên phải có độ dài từ 2 đến 150 ký tự.";
+        }
+
+        if (!InputValidator.IsValidEmail(email))
+        {
+            return "Email không đúng định dạng.";
+        }
+
+        if (row.ClassName is not null && row.ClassName.Length > 50)
+        {
+            return "Tên lớp không được vượt quá 50 ký tự.";
+        }
+
+        if (row.Faculty is not null && row.Faculty.Length > 100)
+        {
+            return "Tên khoa không được vượt quá 100 ký tự.";
+        }
+
+        if (!InputValidator.IsValidPhoneNumber(row.PhoneNumber))
+        {
+            return "Số điện thoại không hợp lệ (9–15 chữ số).";
+        }
+
+        return null;
+    }
+
+    private static string ResolvePasswordStatus(User user)
+    {
+        if (!user.MustChangePassword)
+        {
+            return "changed";
+        }
+
+        if (!string.IsNullOrWhiteSpace(user.LastPasswordEmailError))
+        {
+            return "failed";
+        }
+
+        return user.InitialPasswordSentAt.HasValue ? "sent" : "unsent";
+    }
+}

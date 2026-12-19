@@ -7,7 +7,7 @@ export function parseRole(value: string | undefined): Role | null {
   return value === "student" || value === "organizer" ? value : null;
 }
 export function homeForRole(role: Role): string {
-  return role === "student" ? "/sinh-vien/hoat-dong" : "/ban-to-chuc/tong-quan";
+  return role === "student" ? "/" : "/ban-to-chuc/tong-quan";
 }
 export function matchesText(value: string, query: string): boolean {
   const normalize = (text: string) => text.toLocaleLowerCase("vi-VN").normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/g, "d").trim();
