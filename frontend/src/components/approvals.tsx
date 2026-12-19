@@ -85,6 +85,7 @@ export function Approvals({
   serverNowMs?: number;
 }) {
   const router = useRouter();
+  const [clientNowMs] = useState(() => Date.now());
   const activityPool = apiMode ? (apiActivities ?? []) : activities;
   const initialActivity = activityPool.find((a) => a.id === id)?.id ?? activityPool[0]?.id ?? "";
   const initialStatus = (validStatuses.has(status) ? status : "pending") as "all" | RegStatus;
@@ -151,7 +152,7 @@ export function Approvals({
   const count = (s: RegStatus) => eventRows.filter((r) => r.status === s).length;
   const approvedCount = apiMode ? Math.max(selected.approvedCount, count("approved")) : count("approved");
   const pendingCount = count("pending");
-  const isOverdue = isActivityOverdueWithPending(selected, pendingCount, serverNowMs || Date.now());
+  const isOverdue = isActivityOverdueWithPending(selected, pendingCount, serverNowMs || clientNowMs);
 
   const filtered = eventRows
     .filter((r) => {

@@ -32,7 +32,7 @@ export async function login(_previous: FormResult, data: FormData): Promise<Form
     return { error: "Nhập mã sinh viên (hoặc email) và mật khẩu hợp lệ." };
   }
   let role: "student" | "organizer";
-  let mustChangePassword = false;
+  let mustChangePassword: boolean;
   try {
     const tokens = parseAuthTokens(await fetchBackendJson<unknown>("/api/v1/auth/login", undefined, {
       method: "POST", headers: { "Content-Type": "application/json" },

@@ -6,6 +6,8 @@ import { getOrganizerFeedbackView } from "@/lib/server/report-service";
 import { isApiMode, requireRole } from "@/lib/server/session";
 import { dateLabel, timeLabel } from "@/lib/ui-format";
 
+const getCurrentEpochMs = () => Date.now();
+
 export default async function OrganizerFeedbackPage({
   searchParams,
 }: {
@@ -31,7 +33,7 @@ export default async function OrganizerFeedbackPage({
     activitySearch: parseActivitySearchParam(params.activitySearch),
   });
 
-  const eligibleOptions = filterFeedbackEligibleActivities(view.selectorOptions, Date.now());
+  const eligibleOptions = filterFeedbackEligibleActivities(view.selectorOptions, getCurrentEpochMs());
   const selectedInEligible = Boolean(
     view.selectedActivity && eligibleOptions.some((a) => a.id === view.selectedActivity?.id),
   );

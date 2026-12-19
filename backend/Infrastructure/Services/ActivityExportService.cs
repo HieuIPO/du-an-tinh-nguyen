@@ -118,7 +118,54 @@ public sealed class ActivityExportService(
             ]);
         }
 
-        var content = BuildWorkbookBytes(summaryRows, participantRows);
+        List<XlsxCell[]> departmentSummaryRows =
+        [
+            [
+                XlsxCell.Text("Khoa"),
+                XlsxCell.Text("Lop"),
+                XlsxCell.Text("Tong dang ky"),
+                XlsxCell.Text("Da duyet"),
+                XlsxCell.Text("Co mat"),
+                XlsxCell.Text("Vang mat"),
+                XlsxCell.Text("Tong gio ghi nhan")
+            ]
+        ];
+
+        var groupedByFacultyClass = participants
+            .GroupBy(r => (
+                Faculty: string.IsNullOrWhiteSpace(r.Student.Faculty) ? "Chua cap nhat" : r.Student.Faculty.Trim(),
+                ClassName: string.IsNullOrWhiteSpace(r.Student.ClassName) ? "Chua cap nhat" : r.Student.ClassName.Trim()))
+            .OrderBy(g => g.Key.Faculty, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(g => g.Key.ClassName, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in groupedByFacultyClass)
+        {
+            var groupApproved = group.Where(r => r.Status == RegistrationStatus.Approved).ToList();
+            var groupPresent = groupApproved.Count(r => r.AttendanceStatus == AttendanceStatus.Present);
+            var groupAbsent = summary.IsFinalized
+                ? groupApproved.Count - groupPresent
+                : groupApproved.Count(r => r.AttendanceStatus == AttendanceStatus.Absent);
+            var groupHours = summary.IsFinalized
+                ? Math.Round(
+                    groupApproved
+                        .Where(r => r.AttendanceStatus == AttendanceStatus.Present && r.RecordedHours is > 0m)
+                        .Sum(r => r.RecordedHours!.Value),
+                    2)
+                : 0m;
+
+            departmentSummaryRows.Add(
+            [
+                XlsxCell.Text(group.Key.Faculty),
+                XlsxCell.Text(group.Key.ClassName),
+                XlsxCell.Number(group.Count()),
+                XlsxCell.Number(groupApproved.Count),
+                XlsxCell.Number(groupPresent),
+                XlsxCell.Number(groupAbsent),
+                XlsxCell.Number(groupHours)
+            ]);
+        }
+
+        var content = BuildWorkbookBytes(summaryRows, participantRows, departmentSummaryRows);
         return new ExportedFileResult(
             Content: content,
             ContentType: XlsxContentType,
@@ -127,7 +174,8 @@ public sealed class ActivityExportService(
 
     private static byte[] BuildWorkbookBytes(
         IReadOnlyList<XlsxCell[]> summaryRows,
-        IReadOnlyList<XlsxCell[]> participantRows)
+        IReadOnlyList<XlsxCell[]> participantRows,
+        IReadOnlyList<XlsxCell[]> departmentSummaryRows)
     {
         using var ms = new MemoryStream();
         using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
@@ -139,6 +187,7 @@ public sealed class ActivityExportService(
             WriteXmlEntry(archive, "xl/styles.xml", BuildStylesDoc());
             WriteXmlEntry(archive, "xl/worksheets/sheet1.xml", BuildWorksheetDoc(summaryRows));
             WriteXmlEntry(archive, "xl/worksheets/sheet2.xml", BuildWorksheetDoc(participantRows));
+            WriteXmlEntry(archive, "xl/worksheets/sheet3.xml", BuildWorksheetDoc(departmentSummaryRows));
         }
 
         return ms.ToArray();
@@ -174,6 +223,9 @@ public sealed class ActivityExportService(
                     new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")),
                 new XElement(ContentTypesNs + "Override",
                     new XAttribute("PartName", "/xl/worksheets/sheet2.xml"),
+                    new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")),
+                new XElement(ContentTypesNs + "Override",
+                    new XAttribute("PartName", "/xl/worksheets/sheet3.xml"),
                     new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))));
 
     private static XDocument BuildRootRelsDoc()
@@ -201,7 +253,11 @@ public sealed class ActivityExportService(
                     new XElement(MainNs + "sheet",
                         new XAttribute("name", "DanhSachSinhVien"),
                         new XAttribute("sheetId", "2"),
-                        new XAttribute(RelNs + "id", "rId2")))));
+                        new XAttribute(RelNs + "id", "rId2")),
+                    new XElement(MainNs + "sheet",
+                        new XAttribute("name", "ThongKeKhoa"),
+                        new XAttribute("sheetId", "3"),
+                        new XAttribute(RelNs + "id", "rId3")))));
 
     private static XDocument BuildWorkbookRelsDoc()
         => new(
@@ -218,6 +274,10 @@ public sealed class ActivityExportService(
                     new XAttribute("Target", "worksheets/sheet2.xml")),
                 new XElement(PackageRelNs + "Relationship",
                     new XAttribute("Id", "rId3"),
+                    new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"),
+                    new XAttribute("Target", "worksheets/sheet3.xml")),
+                new XElement(PackageRelNs + "Relationship",
+                    new XAttribute("Id", "rId4"),
                     new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"),
                     new XAttribute("Target", "styles.xml"))));
 

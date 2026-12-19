@@ -7,6 +7,8 @@ import { getAccessToken, isApiMode, requireRole } from "@/lib/server/session";
 import { registrationListPath } from "@/lib/workflow-path";
 import type { Registration } from "@/types/domain";
 
+const getCurrentEpochMs = () => Date.now();
+
 export default async function ReviewRegistrations({
   searchParams,
 }: {
@@ -40,7 +42,7 @@ export default async function ReviewRegistrations({
       apiMode
       apiActivities={eligibleActivities}
       apiRegistrations={registrations}
-      serverNowMs={Date.now()}
+      serverNowMs={getCurrentEpochMs()}
     />
   );
 }
