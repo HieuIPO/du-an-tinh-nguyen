@@ -16,7 +16,12 @@ import {
   UsersRound,
   XCircle,
 } from "lucide-react";
-import { certificateDownloadName, certificateFileBffPath, certificateIssueBffPath } from "@/lib/certificate-contract";
+import {
+  certificateAnchorBffPath,
+  certificateDownloadName,
+  certificateFileBffPath,
+  certificateIssueBffPath,
+} from "@/lib/certificate-contract";
 import { paginateRows } from "@/lib/organizer-real-data";
 import { isValidGuid } from "@/lib/report-contract";
 import type { Activity } from "@/types/domain";
@@ -67,6 +72,8 @@ export function OrganizerReports({
     return initial;
   });
   const [issuingId, setIssuingId] = useState<string | null>(null);
+  const [anchoringCertId, setAnchoringCertId] = useState<string | null>(null);
+  const [anchoredMap, setAnchoredMap] = useState<Record<string, boolean>>({});
   const [bulkIssuing, setBulkIssuing] = useState(false);
   const [issueError, setIssueError] = useState<string>("");
 
@@ -135,6 +142,29 @@ export function OrganizerReports({
       return false;
     } finally {
       setIssuingId(null);
+    }
+  }
+
+  async function anchorSingle(certificateId: string) {
+    if (!isValidGuid(certificateId) || anchoringCertId) return;
+    setIssueError("");
+    setAnchoringCertId(certificateId);
+    try {
+      const response = await fetch(certificateAnchorBffPath(certificateId), {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: unknown } | null;
+        throw new Error(typeof data?.error === "string" ? data.error : "Không thể ký số Sepolia lúc này.");
+      }
+      setAnchoredMap((prev) => ({ ...prev, [certificateId]: true }));
+    } catch (err) {
+      setIssueError(err instanceof Error ? err.message : "Không thể ký số Sepolia lúc này.");
+    } finally {
+      setAnchoringCertId(null);
     }
   }
 
@@ -325,6 +355,22 @@ export function OrganizerReports({
                           >
                             Tải PDF
                           </a>
+                          {!anchoredMap[issuedMap[r.registrationId]] && (
+                            <button
+                              type="button"
+                              className="button button-primary button-sm"
+                              disabled={anchoringCertId === issuedMap[r.registrationId]}
+                              onClick={() => void anchorSingle(issuedMap[r.registrationId!])}
+                            >
+                              {anchoringCertId === issuedMap[r.registrationId] ? "Đang ký số…" : "Ký số Sepolia"}
+                            </button>
+                          )}
+                          <Link
+                            className="button button-secondary button-sm"
+                            href={`/xac-minh-chung-nhan?id=${issuedMap[r.registrationId]}`}
+                          >
+                            {anchoredMap[issuedMap[r.registrationId]] ? "Đã ký · Xác minh" : "Xác minh"}
+                          </Link>
                         </div>
                       ) : (
                         <button

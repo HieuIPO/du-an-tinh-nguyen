@@ -3,25 +3,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  certificateAnchorBffPath,
   certificateDownloadName,
   certificateFileBffPath,
   certificateIssueBffPath,
 } from "@/lib/certificate-contract";
 import { isValidGuid } from "@/lib/report-contract";
 
-interface CertificateMeta {
-  id: string;
-  sha256?: string;
-  anchorStatus?: string;
-  transactionHash?: string | null;
-}
-
 export function CertificateButton({ registrationId, label = "Phiếu xác nhận" }: { registrationId: string; label?: string }) {
   const [busy, setBusy] = useState(false);
-  const [anchoring, setAnchoring] = useState(false);
   const [error, setError] = useState("");
-  const [meta, setMeta] = useState<CertificateMeta | null>(null);
+  const [certId, setCertId] = useState<string | null>(null);
 
   async function download() {
     if (busy) return;
@@ -33,21 +24,11 @@ export function CertificateButton({ registrationId, label = "Phiếu xác nhận
         method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
       });
       if (!issue.ok) throw new Error(await readSafeError(issue));
-      const metadata = await issue.json() as {
-        id?: unknown;
-        sha256?: unknown;
-        anchorStatus?: unknown;
-        transactionHash?: unknown;
-      };
+      const metadata = await issue.json() as { id?: unknown };
       if (typeof metadata.id !== "string" || !isValidGuid(metadata.id))
         throw new Error("Máy chủ trả mã giấy không hợp lệ.");
 
-      setMeta({
-        id: metadata.id,
-        sha256: typeof metadata.sha256 === "string" ? metadata.sha256 : undefined,
-        anchorStatus: typeof metadata.anchorStatus === "string" ? metadata.anchorStatus : undefined,
-        transactionHash: typeof metadata.transactionHash === "string" ? metadata.transactionHash : null,
-      });
+      setCertId(metadata.id);
 
       const anchor = document.createElement("a");
       anchor.href = certificateFileBffPath(metadata.id);
@@ -62,55 +43,19 @@ export function CertificateButton({ registrationId, label = "Phiếu xác nhận
     }
   }
 
-  async function anchorToSepolia() {
-    if (!meta?.id || anchoring) return;
-    setAnchoring(true);
-    setError("");
-    try {
-      const res = await fetch(certificateAnchorBffPath(meta.id), {
-        method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
-      });
-      if (!res.ok) throw new Error(await readSafeError(res));
-      const updated = await res.json() as { anchorStatus?: unknown; transactionHash?: unknown };
-      setMeta((prev) =>
-        prev
-          ? {
-              ...prev,
-              anchorStatus: typeof updated.anchorStatus === "string" ? updated.anchorStatus : "Anchored",
-              transactionHash: typeof updated.transactionHash === "string" ? updated.transactionHash : prev.transactionHash,
-            }
-          : prev,
-      );
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Không thể neo Blockchain lúc này.");
-    } finally {
-      setAnchoring(false);
-    }
-  }
-
   return (
     <div style={{ display: "grid", gap: 4 }}>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         <button type="button" className="button button-secondary button-sm" onClick={download} disabled={busy}
           aria-busy={busy}>
-          {busy ? "Đang tạo phiếu…" : label}
+          {busy ? "Đang tải phiếu…" : label}
         </button>
-        {meta?.id && meta.anchorStatus !== "Anchored" && (
-          <button
-            type="button"
-            className="button button-secondary button-sm"
-            onClick={anchorToSepolia}
-            disabled={anchoring}
-          >
-            {anchoring ? "Đang neo Sepolia…" : "Neo Sepolia"}
-          </button>
-        )}
-        {meta?.id && (
+        {certId && (
           <Link
-            href={`/xac-minh-chung-nhan?id=${meta.id}`}
+            href={`/xac-minh-chung-nhan?id=${certId}`}
             className="button button-secondary button-sm"
           >
-            {meta.anchorStatus === "Anchored" ? "Đã neo · Xác minh" : "Xác minh"}
+            Xác minh Blockchain
           </Link>
         )}
       </div>

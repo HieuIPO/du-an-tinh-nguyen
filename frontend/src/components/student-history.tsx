@@ -316,13 +316,21 @@ export function StudentHistory({
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
                           {(item.confirmedHours ?? 0) > 0 && (
                             item.certificateId ? (
-                              <a
-                                className="button button-primary button-sm"
-                                href={certificateFileBffPath(item.certificateId)}
-                                download={certificateDownloadName(item.certificateId)}
-                              >
-                                Tải phiếu PDF
-                              </a>
+                              <>
+                                <a
+                                  className="button button-primary button-sm"
+                                  href={certificateFileBffPath(item.certificateId)}
+                                  download={certificateDownloadName(item.certificateId)}
+                                >
+                                  Tải phiếu PDF
+                                </a>
+                                <Link
+                                  className="button button-secondary button-sm"
+                                  href={`/xac-minh-chung-nhan?id=${item.certificateId}`}
+                                >
+                                  Xác minh Blockchain
+                                </Link>
+                              </>
                             ) : (
                               <span className="form-note" style={{ margin: 0 }}>
                                 Chờ BTC cấp phiếu
@@ -377,13 +385,21 @@ export function StudentHistory({
                   <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
                     {(item.confirmedHours ?? 0) > 0 && (
                       item.certificateId ? (
-                        <a
-                          className="button button-primary button-sm"
-                          href={certificateFileBffPath(item.certificateId)}
-                          download={certificateDownloadName(item.certificateId)}
-                        >
-                          Tải phiếu PDF
-                        </a>
+                        <>
+                          <a
+                            className="button button-primary button-sm"
+                            href={certificateFileBffPath(item.certificateId)}
+                            download={certificateDownloadName(item.certificateId)}
+                          >
+                            Tải phiếu PDF
+                          </a>
+                          <Link
+                            className="button button-secondary button-sm"
+                            href={`/xac-minh-chung-nhan?id=${item.certificateId}`}
+                          >
+                            Xác minh Blockchain
+                          </Link>
+                        </>
                       ) : (
                         <span className="form-note" style={{ margin: 0 }}>
                           Chờ BTC cấp phiếu
