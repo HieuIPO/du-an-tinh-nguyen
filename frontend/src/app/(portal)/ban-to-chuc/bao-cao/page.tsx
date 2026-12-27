@@ -55,6 +55,7 @@ export default async function OrganizerReportsPage({
     .map((r) => ({
       registrationId: r.id,
       certificateId: r.certificateId ?? null,
+      certificateAnchorStatus: r.certificateAnchorStatus ?? null,
       name: r.studentName,
       code: r.studentCode ?? r.studentId.slice(0, 8),
       qrScanned: Boolean(r.checkedInAt),

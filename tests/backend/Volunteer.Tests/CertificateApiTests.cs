@@ -64,6 +64,8 @@ public sealed class CertificateApiTests
     {
         public Task<Dictionary<Guid, Guid>> GetCertificateIdsByRegistrationIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)
             => inner.GetCertificateIdsByRegistrationIdsAsync(ids, cancellationToken);
+        public Task<Dictionary<Guid, CertificateRegistrationSummary>> GetSummariesByRegistrationIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)
+            => inner.GetSummariesByRegistrationIdsAsync(ids, cancellationToken);
         public Task<Guid?> GetRegistrationIdByCertificateIdAsync(Guid id, CancellationToken cancellationToken)
             => inner.GetRegistrationIdByCertificateIdAsync(id, cancellationToken);
         public Task<ParticipationCertificate?> GetByRegistrationAsync(Guid id, int version, CancellationToken cancellationToken)

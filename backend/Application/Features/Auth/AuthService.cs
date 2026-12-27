@@ -250,6 +250,14 @@ public sealed class AuthService(
                 "Vui lòng nhập mã sinh viên hoặc email.");
         }
 
+        if (!emailService.IsConfigured)
+        {
+            return Result<ForgotPasswordResponse>.Failure(
+                ErrorKind.UnprocessableEntity,
+                "Chức năng gửi email chưa khả dụng.",
+                "Hệ thống chưa bật cấu hình máy chủ email khôi phục mật khẩu. Vui lòng liên hệ Ban tổ chức để được hỗ trợ.");
+        }
+
         const string genericMessage = "Nếu tài khoản tồn tại trong hệ thống, mật khẩu tạm mới đã được gửi tới email đã đăng ký.";
         var normalized = identifier.ToUpperInvariant();
 
@@ -260,19 +268,7 @@ public sealed class AuthService(
 
         if (user is not null && user.IsActive)
         {
-            var utcNow = dateTimeProvider.UtcNow;
             var tempPassword = temporaryPasswordGenerator.Generate();
-            var tempHash = passwordHasher.HashPassword(user, tempPassword);
-            user.SetTemporaryPassword(tempHash, utcNow);
-
-            var activeTokens = await refreshTokenRepository.GetActiveByUserIdAsync(user.Id, cancellationToken);
-            foreach (var token in activeTokens)
-            {
-                token.Revoke(utcNow, "PasswordReset");
-            }
-
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-
             try
             {
                 await emailService.SendPasswordResetEmailAsync(
@@ -281,12 +277,25 @@ public sealed class AuthService(
                     user.StudentCode ?? user.Email,
                     tempPassword,
                     cancellationToken);
-                user.MarkPasswordEmailSent(dateTimeProvider.UtcNow);
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Không thể gửi email quên mật khẩu cho tài khoản {UserId}", user.Id);
-                user.MarkPasswordEmailFailed(ex.Message, dateTimeProvider.UtcNow);
+                logger.LogWarning(ex, "Không thể gửi email quên mật khẩu cho tài khoản {UserId}; giữ nguyên mật khẩu hiện tại.", user.Id);
+                return Result<ForgotPasswordResponse>.Failure(
+                    ErrorKind.UnprocessableEntity,
+                    "Không thể gửi email khôi phục mật khẩu.",
+                    "Máy chủ email tạm thời không phản hồi nên mật khẩu hiện tại của bạn vẫn được giữ nguyên. Vui lòng thử lại sau.");
+            }
+
+            var utcNow = dateTimeProvider.UtcNow;
+            var tempHash = passwordHasher.HashPassword(user, tempPassword);
+            user.SetTemporaryPassword(tempHash, utcNow);
+            user.MarkPasswordEmailSent(utcNow);
+
+            var activeTokens = await refreshTokenRepository.GetActiveByUserIdAsync(user.Id, cancellationToken);
+            foreach (var token in activeTokens)
+            {
+                token.Revoke(utcNow, "PasswordReset");
             }
 
             await unitOfWork.SaveChangesAsync(cancellationToken);

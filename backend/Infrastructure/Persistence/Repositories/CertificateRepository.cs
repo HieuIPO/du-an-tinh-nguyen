@@ -27,6 +27,25 @@ internal sealed class CertificateRepository(ApplicationDbContext dbContext) : IC
             .ToDictionaryAsync(x => x.RegistrationId, x => x.Id, cancellationToken);
     }
 
+    public async Task<Dictionary<Guid, CertificateRegistrationSummary>> GetSummariesByRegistrationIdsAsync(
+        IEnumerable<Guid> registrationIds,
+        CancellationToken cancellationToken)
+    {
+        var ids = registrationIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, CertificateRegistrationSummary>();
+        }
+
+        return await dbContext.ParticipationCertificates.AsNoTracking()
+            .Where(x => x.Version == 1 && ids.Contains(x.RegistrationId))
+            .Select(x => new { x.RegistrationId, x.Id, x.AnchorStatus })
+            .ToDictionaryAsync(
+                x => x.RegistrationId,
+                x => new CertificateRegistrationSummary(x.Id, x.AnchorStatus),
+                cancellationToken);
+    }
+
     public Task<Guid?> GetRegistrationIdByCertificateIdAsync(Guid certificateId, CancellationToken cancellationToken)
         => dbContext.ParticipationCertificates.AsNoTracking()
             .Where(x => x.Id == certificateId)

@@ -68,10 +68,13 @@ public interface ICertificatePdfRenderer
     byte[] Render(CertificateSnapshot snapshot);
 }
 
+public sealed record CertificateRegistrationSummary(Guid CertificateId, string AnchorStatus);
+
 public interface ICertificateRepository
 {
     Task<ParticipationCertificate?> GetByRegistrationAsync(Guid registrationId, int version, CancellationToken cancellationToken);
     Task<Dictionary<Guid, Guid>> GetCertificateIdsByRegistrationIdsAsync(IEnumerable<Guid> registrationIds, CancellationToken cancellationToken);
+    Task<Dictionary<Guid, CertificateRegistrationSummary>> GetSummariesByRegistrationIdsAsync(IEnumerable<Guid> registrationIds, CancellationToken cancellationToken);
     Task<Guid?> GetRegistrationIdByCertificateIdAsync(Guid certificateId, CancellationToken cancellationToken);
     Task<ParticipationCertificate?> GetByIdAsync(Guid certificateId, CancellationToken cancellationToken);
     Task<ParticipationCertificate?> GetTrackedByIdAsync(Guid certificateId, CancellationToken cancellationToken);
@@ -175,7 +178,7 @@ public sealed class CertificateService(
         var registration = await registrations.GetByIdAsync(registrationId.Value, includeActivityAndStudent: true, cancellationToken);
         if (registration is null)
             return Result<CertificateResponse>.Failure(ErrorKind.NotFound, "Không tìm thấy đơn đăng ký.", "Đơn đăng ký không tồn tại.");
-        var authorization = Authorize(registration);
+        var authorization = AuthorizeIssuer(registration);
         if (!authorization.IsSuccess)
             return Result<CertificateResponse>.Failure(authorization.Error!.Kind, authorization.Error.Title, authorization.Error.Detail);
 

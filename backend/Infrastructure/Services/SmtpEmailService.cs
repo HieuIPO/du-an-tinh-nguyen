@@ -29,6 +29,12 @@ internal sealed class SmtpEmailService(
 {
     private readonly SmtpOptions _options = options.Value;
 
+    public bool IsConfigured =>
+        (!string.IsNullOrWhiteSpace(_options.Host) &&
+         (!string.IsNullOrWhiteSpace(_options.FromEmail) || !string.IsNullOrWhiteSpace(_options.Username)))
+        || environment.IsDevelopment()
+        || environment.IsEnvironment("Testing");
+
     public Task SendInitialPasswordEmailAsync(
         string toEmail,
         string fullName,

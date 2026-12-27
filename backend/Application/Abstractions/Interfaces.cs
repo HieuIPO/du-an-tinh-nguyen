@@ -108,6 +108,8 @@ public interface IUserRepository
 
 public interface IEmailService
 {
+    bool IsConfigured { get; }
+
     Task SendInitialPasswordEmailAsync(
         string toEmail,
         string fullName,

@@ -24,12 +24,13 @@ type HistoryItem = {
   id: string;
   registrationId?: string;
   certificateId?: string | null;
+  certificateAnchorStatus?: string | null;
   tab: HistoryTab;
   title: string;
   image: string;
   dateLabel: string;
   timeRange: string;
-  year: "2025" | "2026";
+  year: string;
   resultLabel: string;
   expectedHours: number;
   confirmedHours: number | null;
@@ -123,25 +124,33 @@ export function StudentHistory({
 }) {
   const [activeTab, setActiveTab] = useState<HistoryTab>("completed");
   const [query, setQuery] = useState("");
-  const [timeFilter, setTimeFilter] = useState<"all" | "2026" | "2025">("all");
+  const [timeFilter, setTimeFilter] = useState<string>("all");
   const [resultFilter, setResultFilter] = useState<"all" | "confirmed" | "pending">("all");
 
   const sourceItems: HistoryItem[] = apiMode && apiSummary
-    ? apiSummary.items.map((item) => ({
-        id: item.activityId,
-        registrationId: item.registrationId,
-        certificateId: item.certificateId ?? null,
-        tab: item.attendanceStatus === "present" ? "completed" : item.attendanceStatus === "absent" ? "cancelled" : "active",
-        title: item.activityTitle,
-        image: "/volunteer/banner.jpg",
-        dateLabel: dateLabel(item.startsAt),
-        timeRange: `${timeLabel(item.startsAt)} – ${timeLabel(item.endsAt)}`,
-        year: new Date(item.startsAt).getFullYear() === 2025 ? "2025" : "2026",
-        resultLabel: item.attendanceStatus === "present" ? "Hoàn thành" : item.attendanceStatus === "absent" ? "Vắng mặt" : "Đang tham gia",
-        expectedHours: item.recordedHours,
-        confirmedHours: item.attendanceStatus === "present" ? item.recordedHours : null,
-      }))
+    ? apiSummary.items.map((item) => {
+        const parsedYear = new Date(item.startsAt).getFullYear();
+        const yearLabel = Number.isFinite(parsedYear) ? String(parsedYear) : "2026";
+        const isFinalizedOutcome = item.attendanceStatus === "present" || item.attendanceStatus === "absent";
+        return {
+          id: item.activityId,
+          registrationId: item.registrationId,
+          certificateId: item.certificateId ?? null,
+          certificateAnchorStatus: item.certificateAnchorStatus ?? null,
+          tab: item.attendanceStatus === "present" ? "completed" : item.attendanceStatus === "absent" ? "cancelled" : "active",
+          title: item.activityTitle,
+          image: "/volunteer/banner.jpg",
+          dateLabel: dateLabel(item.startsAt),
+          timeRange: `${timeLabel(item.startsAt)} – ${timeLabel(item.endsAt)}`,
+          year: yearLabel,
+          resultLabel: item.attendanceStatus === "present" ? "Hoàn thành" : item.attendanceStatus === "absent" ? "Vắng mặt" : "Đang tham gia",
+          expectedHours: typeof item.expectedHours === "number" && item.expectedHours > 0 ? item.expectedHours : item.recordedHours,
+          confirmedHours: isFinalizedOutcome ? item.recordedHours : null,
+        };
+      })
     : historyItems;
+
+  const availableYears = Array.from(new Set(["2027", "2026", "2025", ...sourceItems.map((i) => i.year)])).sort((a, b) => b.localeCompare(a));
 
   const tabsToRender = apiMode
     ? [
@@ -233,11 +242,14 @@ export function StudentHistory({
           <select
             aria-label="Lọc theo thời gian"
             value={timeFilter}
-            onChange={(e) => setTimeFilter(e.target.value as "all" | "2026" | "2025")}
+            onChange={(e) => setTimeFilter(e.target.value)}
           >
             <option value="all">Tất cả thời gian</option>
-            <option value="2026">Năm 2026</option>
-            <option value="2025">Năm 2025</option>
+            {availableYears.map((yr) => (
+              <option key={yr} value={yr}>
+                Năm {yr}
+              </option>
+            ))}
           </select>
         </div>
 

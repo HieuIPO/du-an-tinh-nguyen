@@ -20,6 +20,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ ce
     await assertRequestOrigin();
     const user = await getSession();
     if (!user) return Response.json({ error: "Phiên đăng nhập đã hết hạn." }, { status: 401, headers: privateHeaders });
+    if (user.role !== "organizer") {
+      return Response.json({ error: "Chỉ Ban tổ chức mới có quyền ký số giấy xác nhận lên Blockchain." }, { status: 403, headers: privateHeaders });
+    }
     const token = await getAccessToken();
     if (!token) return Response.json({ error: "Phiên đăng nhập đã hết hạn." }, { status: 401, headers: privateHeaders });
 

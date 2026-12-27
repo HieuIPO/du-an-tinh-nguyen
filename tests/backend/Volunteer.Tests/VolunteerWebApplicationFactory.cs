@@ -59,6 +59,7 @@ public sealed record RecordedEmail(string Kind, string ToEmail, string FullName,
 
 public sealed class RecordingEmailService : IEmailService
 {
+    public bool IsConfigured { get; set; } = true;
     public ConcurrentQueue<RecordedEmail> SentEmails { get; } = [];
     public Func<string, bool>? ShouldFailForEmail { get; set; }
 

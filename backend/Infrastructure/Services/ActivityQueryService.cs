@@ -159,10 +159,11 @@ public sealed class ActivityQueryService(
 
         var isRegisteredStudentOnCancelled = activity.Status == ActivityStatus.Cancelled
             && currentUser.Role == UserRole.Student
+            && currentUser.UserId is Guid studentUserId
             && await dbContext.ActivityRegistrations
                 .AsNoTracking()
                 .AnyAsync(
-                    r => r.ActivityId == activityId && r.StudentId == currentUser.UserId.Value,
+                    r => r.ActivityId == activityId && r.StudentId == studentUserId,
                     cancellationToken);
 
         if (!activity.Status.IsPublished() && !isOwnerOrganizer && !isRegisteredStudentOnCancelled)

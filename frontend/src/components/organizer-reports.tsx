@@ -29,6 +29,7 @@ import type { Activity } from "@/types/domain";
 type ReportRow = {
   registrationId?: string;
   certificateId?: string | null;
+  certificateAnchorStatus?: string | null;
   name: string;
   code: string;
   qrScanned: boolean;
@@ -73,7 +74,15 @@ export function OrganizerReports({
   });
   const [issuingId, setIssuingId] = useState<string | null>(null);
   const [anchoringCertId, setAnchoringCertId] = useState<string | null>(null);
-  const [anchoredMap, setAnchoredMap] = useState<Record<string, boolean>>({});
+  const [anchoredMap, setAnchoredMap] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const row of apiRows ?? []) {
+      if (row.certificateId && row.certificateAnchorStatus === "Anchored") {
+        initial[row.certificateId] = true;
+      }
+    }
+    return initial;
+  });
   const [bulkIssuing, setBulkIssuing] = useState(false);
   const [issueError, setIssueError] = useState<string>("");
 
@@ -314,15 +323,15 @@ export function OrganizerReports({
                   </td>
                   <td>{r.code}</td>
                   <td>
-                    {r.qrScanned ? (
+                    {r.confirmed ? (
                       <span className="rep-pill is-green">
                         <CheckCircle2 size={14} aria-hidden="true" />
-                        Đã quét QR
+                        Có mặt
                       </span>
                     ) : (
                       <span className="rep-pill is-red">
                         <XCircle size={14} aria-hidden="true" />
-                        Chưa quét QR
+                        Vắng mặt
                       </span>
                     )}
                   </td>
@@ -408,13 +417,53 @@ export function OrganizerReports({
                   <span>{r.code}</span>
                 </div>
                 <div className="rep-mobile-pills">
-                  <span className={`rep-pill ${r.qrScanned ? "is-green" : "is-red"}`}>
-                    {r.qrScanned ? "Đã quét QR" : "Chưa quét QR"}
+                  <span className={`rep-pill ${r.confirmed ? "is-green" : "is-red"}`}>
+                    {r.confirmed ? "Có mặt" : "Vắng mặt"}
                   </span>
                   <span className={`rep-pill ${r.confirmed ? "is-green" : "is-amber"}`}>
                     {r.confirmed ? "Đã xác nhận" : "Chưa xác nhận"}
                   </span>
                 </div>
+                {r.confirmed && (r.confirmedHours ?? 0) > 0 && r.registrationId && (
+                  <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                    {issuedMap[r.registrationId] ? (
+                      <>
+                        <a
+                          className="button button-secondary button-sm"
+                          href={certificateFileBffPath(issuedMap[r.registrationId])}
+                          download={certificateDownloadName(issuedMap[r.registrationId])}
+                        >
+                          Tải PDF
+                        </a>
+                        {!anchoredMap[issuedMap[r.registrationId]] && (
+                          <button
+                            type="button"
+                            className="button button-primary button-sm"
+                            disabled={anchoringCertId === issuedMap[r.registrationId]}
+                            onClick={() => void anchorSingle(issuedMap[r.registrationId!])}
+                          >
+                            {anchoringCertId === issuedMap[r.registrationId] ? "Đang ký số…" : "Ký số Sepolia"}
+                          </button>
+                        )}
+                        <Link
+                          className="button button-secondary button-sm"
+                          href={`/xac-minh-chung-nhan?id=${issuedMap[r.registrationId]}`}
+                        >
+                          {anchoredMap[issuedMap[r.registrationId]] ? "Đã ký · Xác minh" : "Xác minh"}
+                        </Link>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="button button-primary button-sm"
+                        disabled={bulkIssuing || issuingId === r.registrationId}
+                        onClick={() => void issueSingle(r.registrationId!)}
+                      >
+                        {issuingId === r.registrationId ? "Đang cấp…" : "Cấp phiếu"}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
             <strong className="rep-mobile-hours">{r.confirmedHours !== null ? `${r.confirmedHours} giờ` : "–"}</strong>

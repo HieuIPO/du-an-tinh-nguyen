@@ -43,8 +43,10 @@ public sealed class CertificateBlockchainTests
             }));
 
         using var organizer = factory.CreateClient();
+        using var otherOrganizer = factory.CreateClient();
         using var student = factory.CreateClient();
         await Login(organizer, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
+        await Login(otherOrganizer, "btc.congdong@volunteer.local", "Organizer@123");
         await Login(student, "sinhvien.mau@volunteer.local", "Student@123");
 
         var activityId = DevDataSeeder.SampleOngoingActivityId;
@@ -69,7 +71,17 @@ public sealed class CertificateBlockchainTests
         Assert.NotNull(issued);
         Assert.Equal("NotAnchored", issued!.AnchorStatus);
 
-        var anchorResp = await student.PostAsync($"/api/v1/certificates/{issued.Id}/anchor", null);
+        // Student and other-unit organizer cannot trigger admin-wallet Sepolia anchoring.
+        var studentAnchorResp = await student.PostAsync($"/api/v1/certificates/{issued.Id}/anchor", null);
+        Assert.Equal(HttpStatusCode.Forbidden, studentAnchorResp.StatusCode);
+        Assert.Equal(0, fakeAnchor.AnchorCalls);
+
+        var otherOrgAnchorResp = await otherOrganizer.PostAsync($"/api/v1/certificates/{issued.Id}/anchor", null);
+        Assert.Equal(HttpStatusCode.Forbidden, otherOrgAnchorResp.StatusCode);
+        Assert.Equal(0, fakeAnchor.AnchorCalls);
+
+        // Owning organizer can anchor onto Sepolia.
+        var anchorResp = await organizer.PostAsync($"/api/v1/certificates/{issued.Id}/anchor", null);
         Assert.Equal(HttpStatusCode.OK, anchorResp.StatusCode);
         var anchored = await anchorResp.Content.ReadFromJsonAsync<CertificateResponse>();
         Assert.NotNull(anchored);
@@ -79,9 +91,20 @@ public sealed class CertificateBlockchainTests
         Assert.Equal(1, fakeAnchor.AnchorCalls);
 
         // Idempotent second call: must not send another blockchain transaction.
-        var anchorResp2 = await student.PostAsync($"/api/v1/certificates/{issued.Id}/anchor", null);
+        var anchorResp2 = await organizer.PostAsync($"/api/v1/certificates/{issued.Id}/anchor", null);
         Assert.Equal(HttpStatusCode.OK, anchorResp2.StatusCode);
         Assert.Equal(1, fakeAnchor.AnchorCalls);
+
+        // Registration list & student history persist CertificateAnchorStatus = Anchored across reloads.
+        var regsAfterAnchor = await organizer.GetFromJsonAsync<List<RegistrationResponse>>($"/api/v1/activities/{activityId}/registrations");
+        var regRow = Assert.Single(regsAfterAnchor!, r => r.Id == registration.Id);
+        Assert.Equal(issued.Id, regRow.CertificateId);
+        Assert.Equal("Anchored", regRow.CertificateAnchorStatus);
+
+        var studentHistory = await student.GetFromJsonAsync<StudentHistorySummaryResponse>("/api/v1/me/history");
+        var histRow = Assert.Single(studentHistory!.Items, i => i.RegistrationId == registration.Id);
+        Assert.Equal("Anchored", histRow.CertificateAnchorStatus);
+        Assert.True(histRow.ExpectedHours > 0m);
 
         // Anonymous public verification: verifies id + sha256 without leaking PII.
         using var anonClient = factory.CreateClient();

@@ -127,6 +127,89 @@ public sealed class ProductionFailClosedAndEdgeCaseTests
 
         var history = await studentClient.GetFromJsonAsync<StudentHistorySummaryResponse>("/api/v1/me/history");
         Assert.Equal(4.5m, history!.TotalConfirmedHours);
+        Assert.Equal(1, history.CompletedActivitiesCount);
+        var historyItem = Assert.Single(history.Items);
+        Assert.Equal(3.0m, historyItem.ExpectedHours);
+        Assert.Equal(4.5m, historyItem.RecordedHours);
+    }
+
+    [Fact]
+    public async Task AbsentFinalizedRegistration_IsExcludedFromCompletedActivitiesCount_ButRetainsExpectedHours()
+    {
+        await using var factory = new VolunteerWebApplicationFactory();
+        using var orgClient = factory.CreateClient();
+        using var absentStudentClient = factory.CreateClient();
+
+        await factory.SeedStudentAsync("SV Vắng Mặt", "SVABSENT01", "absent@student.uni.edu.vn", "Student@123");
+        await AuthenticateAsync(orgClient, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
+        await AuthenticateAsync(absentStudentClient, "absent@student.uni.edu.vn", "Student@123");
+
+        var activityId = DevDataSeeder.SampleOngoingActivityId;
+        var reg = await (await absentStudentClient.PostAsync($"/api/v1/activities/{activityId}/registrations", null))
+            .Content.ReadFromJsonAsync<RegistrationResponse>();
+        await orgClient.PatchAsJsonAsync($"/api/v1/registrations/{reg!.Id}/status",
+            new UpdateRegistrationStatusRequest("approved", null));
+        await orgClient.PutAsJsonAsync($"/api/v1/registrations/{reg.Id}/attendance",
+            new ManualAttendanceRequest("absent", "Vắng mặt không phép."));
+
+        var finalizeResp = await orgClient.PostAsync($"/api/v1/activities/{activityId}/finalize", null);
+        Assert.Equal(HttpStatusCode.OK, finalizeResp.StatusCode);
+
+        var history = await absentStudentClient.GetFromJsonAsync<StudentHistorySummaryResponse>("/api/v1/me/history");
+        Assert.NotNull(history);
+        Assert.Equal(0m, history!.TotalConfirmedHours);
+        Assert.Equal(0, history.CompletedActivitiesCount);
+        var item = Assert.Single(history.Items);
+        Assert.Equal("absent", item.AttendanceStatus);
+        Assert.Equal(3.0m, item.ExpectedHours);
+        Assert.Equal(0m, item.RecordedHours);
+    }
+
+    [Fact]
+    public async Task ForgotAndResetPassword_WhenSmtpUnconfiguredOrFails_DoNotOverwriteExistingPasswordOrLockOutAccount()
+    {
+        await using var factory = new VolunteerWebApplicationFactory();
+        var student = await factory.SeedStudentAsync("SV An Toàn", "SVSAFE001", "safe@student.uni.edu.vn", "SafePass@123");
+
+        using var anonClient = factory.CreateClient();
+        using var orgClient = factory.CreateClient();
+        await AuthenticateAsync(orgClient, "btc.doitinhnguyen@volunteer.local", "Organizer@123");
+
+        // 1. Khi SMTP chưa được cấu hình (như Production chưa bật SMTP): trả 422 và giữ nguyên mật khẩu cũ
+        factory.Emails.IsConfigured = false;
+
+        var forgotOrgUnconfigured = await anonClient.PostAsJsonAsync(
+            "/api/v1/auth/forgot-password",
+            new ForgotPasswordRequest("btc.doitinhnguyen@volunteer.local"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, forgotOrgUnconfigured.StatusCode);
+
+        var resetStudentUnconfigured = await orgClient.PostAsync($"/api/v1/students/{student.Id}/reset-password", null);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resetStudentUnconfigured.StatusCode);
+
+        // Cả BTC lẫn SV vẫn đăng nhập bình thường bằng mật khẩu cũ, không bị khóa tài khoản
+        var orgStillLogsIn = await anonClient.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("btc.doitinhnguyen@volunteer.local", "Organizer@123"));
+        Assert.Equal(HttpStatusCode.OK, orgStillLogsIn.StatusCode);
+
+        var svStillLogsIn = await anonClient.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("SVSAFE001", "SafePass@123"));
+        Assert.Equal(HttpStatusCode.OK, svStillLogsIn.StatusCode);
+
+        // 2. Khi SMTP đã cấu hình nhưng gửi lỗi mạng/timeout: không ghi đè mật khẩu cũ trong DB
+        factory.Emails.IsConfigured = true;
+        factory.Emails.ShouldFailForEmail = _ => true;
+
+        var forgotFailedSend = await anonClient.PostAsJsonAsync(
+            "/api/v1/auth/forgot-password",
+            new ForgotPasswordRequest("SVSAFE001"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, forgotFailedSend.StatusCode);
+
+        var svStillLogsInAfterSmtpError = await anonClient.PostAsJsonAsync(
+            "/api/v1/auth/login",
+            new LoginRequest("SVSAFE001", "SafePass@123"));
+        Assert.Equal(HttpStatusCode.OK, svStillLogsInAfterSmtpError.StatusCode);
     }
 
     private static async Task AuthenticateAsync(HttpClient client, string email, string password)

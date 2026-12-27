@@ -337,26 +337,34 @@ public sealed class RegistrationService(
         }
 
         var completedItems = await registrationRepository.GetByStudentIdAsync(studentGuard.Value, onlyCompleted: true, cancellationToken);
-        var certificateIds = await certificateRepository.GetCertificateIdsByRegistrationIdsAsync(
+        var certificateSummaries = await certificateRepository.GetSummariesByRegistrationIdsAsync(
             completedItems.Select(r => r.Id),
             cancellationToken);
+        var presentWire = AttendanceStatus.Present.ToWire();
         var historyItems = completedItems
-            .Select(r => new StudentHistoryItemResponse(
-                r.Id.ToString(),
-                r.ActivityId.ToString(),
-                r.Activity.Title,
-                r.Activity.Category,
-                r.Activity.StartsAt,
-                r.Activity.EndsAt,
-                r.AttendanceStatus.ToWire(),
-                r.RecordedHours ?? 0m,
-                certificateIds.TryGetValue(r.Id, out var certId) ? certId.ToString() : null))
+            .Select(r =>
+            {
+                var hasCert = certificateSummaries.TryGetValue(r.Id, out var cert);
+                return new StudentHistoryItemResponse(
+                    r.Id.ToString(),
+                    r.ActivityId.ToString(),
+                    r.Activity.Title,
+                    r.Activity.Category,
+                    r.Activity.StartsAt,
+                    r.Activity.EndsAt,
+                    r.AttendanceStatus.ToWire(),
+                    r.RecordedHours ?? 0m,
+                    hasCert ? cert!.CertificateId.ToString() : null,
+                    r.Activity.ExpectedHours,
+                    hasCert ? cert!.AnchorStatus : null);
+            })
             .ToList();
 
         var totalHours = historyItems.Sum(x => x.RecordedHours);
+        var completedActivitiesCount = historyItems.Count(x => x.AttendanceStatus == presentWire);
         return Result<StudentHistorySummaryResponse>.Success(new StudentHistorySummaryResponse(
             totalHours,
-            historyItems.Count,
+            completedActivitiesCount,
             historyItems));
     }
 
@@ -375,18 +383,28 @@ public sealed class RegistrationService(
         }
 
         var items = await registrationRepository.GetByActivityIdAsync(activityId, cancellationToken);
-        var certificateIds = await certificateRepository.GetCertificateIdsByRegistrationIdsAsync(
+        var certificateSummaries = await certificateRepository.GetSummariesByRegistrationIdsAsync(
             items.Select(r => r.Id),
             cancellationToken);
-        var mapped = items.Select(r => MapToResponse(
-            r,
-            activity.Title,
-            r.Student,
-            certificateIds.TryGetValue(r.Id, out var certId) ? certId.ToString() : null)).ToList();
+        var mapped = items.Select(r =>
+        {
+            var hasCert = certificateSummaries.TryGetValue(r.Id, out var cert);
+            return MapToResponse(
+                r,
+                activity.Title,
+                r.Student,
+                hasCert ? cert!.CertificateId.ToString() : null,
+                hasCert ? cert!.AnchorStatus : null);
+        }).ToList();
         return Result<IReadOnlyList<RegistrationResponse>>.Success(mapped);
     }
 
-    private static RegistrationResponse MapToResponse(ActivityRegistration r, string activityTitle, User student, string? certificateId = null) => new(
+    private static RegistrationResponse MapToResponse(
+        ActivityRegistration r,
+        string activityTitle,
+        User student,
+        string? certificateId = null,
+        string? certificateAnchorStatus = null) => new(
         r.Id.ToString(),
         r.ActivityId.ToString(),
         activityTitle,
@@ -400,5 +418,6 @@ public sealed class RegistrationService(
         r.RecordedHours,
         r.CreatedAt,
         r.UpdatedAt,
-        certificateId);
+        certificateId,
+        certificateAnchorStatus);
 }

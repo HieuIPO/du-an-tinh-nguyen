@@ -246,19 +246,21 @@ public sealed class StudentManagementService(
                 "Vui lòng chọn ít nhất một sinh viên để gửi mật khẩu lần đầu.");
         }
 
+        if (!emailService.IsConfigured)
+        {
+            return Result<SendInitialPasswordsResult>.Failure(
+                ErrorKind.UnprocessableEntity,
+                "Chưa cấu hình máy chủ SMTP.",
+                "Hệ thống chưa bật cấu hình gửi email (Smtp:Host) nên không thể gửi mật khẩu qua email.");
+        }
+
         var targets = await userRepository.GetStudentsForInitialPasswordAsync(mode, request.StudentIds, cancellationToken);
         var sentCount = 0;
         var failures = new List<PasswordEmailFailureItem>();
 
         foreach (var student in targets)
         {
-            var utcNow = dateTimeProvider.UtcNow;
             var tempPassword = temporaryPasswordGenerator.Generate();
-            var hash = passwordHasher.HashPassword(student, tempPassword);
-            student.SetTemporaryPassword(hash, utcNow);
-
-            // Lưu mật khẩu hash trước khi gửi mail để đảm bảo sinh viên nhận được đúng mật khẩu đã lưu
-            await unitOfWork.SaveChangesAsync(cancellationToken);
 
             try
             {
@@ -269,7 +271,10 @@ public sealed class StudentManagementService(
                     tempPassword,
                     cancellationToken);
 
-                student.MarkPasswordEmailSent(dateTimeProvider.UtcNow);
+                var utcNow = dateTimeProvider.UtcNow;
+                var hash = passwordHasher.HashPassword(student, tempPassword);
+                student.SetTemporaryPassword(hash, utcNow);
+                student.MarkPasswordEmailSent(utcNow);
                 sentCount++;
             }
             catch (Exception ex)
@@ -303,6 +308,14 @@ public sealed class StudentManagementService(
             return Result<ResetStudentPasswordResult>.Failure(guard.Error!.Kind, guard.Error.Title, guard.Error.Detail);
         }
 
+        if (!emailService.IsConfigured)
+        {
+            return Result<ResetStudentPasswordResult>.Failure(
+                ErrorKind.UnprocessableEntity,
+                "Chưa cấu hình máy chủ SMTP.",
+                "Hệ thống chưa bật cấu hình gửi email (Smtp:Host) nên không thể cấp lại mật khẩu qua email.");
+        }
+
         var student = await userRepository.GetByIdAsync(studentId, includeOrganization: false, cancellationToken);
         if (student is null || student.Role != UserRole.Student || !student.IsActive)
         {
@@ -312,10 +325,31 @@ public sealed class StudentManagementService(
                 "Không tìm thấy tài khoản sinh viên đang hoạt động.");
         }
 
-        var utcNow = dateTimeProvider.UtcNow;
         var tempPassword = temporaryPasswordGenerator.Generate();
+        try
+        {
+            await emailService.SendPasswordResetEmailAsync(
+                student.Email,
+                student.FullName,
+                student.StudentCode ?? student.Email,
+                tempPassword,
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Cấp lại mật khẩu qua email thất bại cho sinh viên {StudentCode}; giữ nguyên mật khẩu hiện tại.", student.StudentCode);
+            return Result<ResetStudentPasswordResult>.Success(new ResetStudentPasswordResult(
+                student.Id.ToString(),
+                student.StudentCode ?? string.Empty,
+                student.Email,
+                EmailSent: false,
+                ex.Message));
+        }
+
+        var utcNow = dateTimeProvider.UtcNow;
         var hash = passwordHasher.HashPassword(student, tempPassword);
         student.SetTemporaryPassword(hash, utcNow);
+        student.MarkPasswordEmailSent(utcNow);
 
         var activeTokens = await refreshTokenRepository.GetActiveByUserIdAsync(student.Id, cancellationToken);
         foreach (var token in activeTokens)
@@ -325,34 +359,12 @@ public sealed class StudentManagementService(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var emailSent = false;
-        string? errorMessage = null;
-        try
-        {
-            await emailService.SendPasswordResetEmailAsync(
-                student.Email,
-                student.FullName,
-                student.StudentCode ?? student.Email,
-                tempPassword,
-                cancellationToken);
-            student.MarkPasswordEmailSent(dateTimeProvider.UtcNow);
-            emailSent = true;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Cấp lại mật khẩu qua email thất bại cho sinh viên {StudentCode}", student.StudentCode);
-            student.MarkPasswordEmailFailed(ex.Message, dateTimeProvider.UtcNow);
-            errorMessage = ex.Message;
-        }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
         return Result<ResetStudentPasswordResult>.Success(new ResetStudentPasswordResult(
             student.Id.ToString(),
             student.StudentCode ?? string.Empty,
             student.Email,
-            emailSent,
-            errorMessage));
+            EmailSent: true,
+            ErrorMessage: null));
     }
 
     private Result EnsureOrganizer()
