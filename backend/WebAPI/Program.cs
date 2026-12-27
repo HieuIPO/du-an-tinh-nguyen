@@ -243,7 +243,12 @@ if (!app.Environment.IsProduction())
     }
 }
 
-if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+var runningInContainer = string.Equals(
+    Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"),
+    "true",
+    StringComparison.OrdinalIgnoreCase);
+
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing") && !runningInContainer)
 {
     app.UseHttpsRedirection();
 }
