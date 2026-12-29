@@ -17,6 +17,38 @@ function indexPath() {
   return path.join(uploadDir(), "covers.json");
 }
 
+function getBlobEndpoint(objectName: string): string | null {
+  const raw = process.env.AZURE_BLOB_SAS_URL?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" || !parsed.search) return null;
+    const basePath = parsed.pathname.replace(/\/+$/, "");
+    parsed.pathname = `${basePath}/${encodeURIComponent(objectName)}`;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+async function putBlob(objectName: string, body: Uint8Array | string, contentType: string): Promise<void> {
+  const endpoint = getBlobEndpoint(objectName);
+  if (!endpoint) throw new Error("Chưa cấu hình AZURE_BLOB_SAS_URL.");
+  const payload = typeof body === "string" ? Buffer.from(body, "utf8") : new Uint8Array(body);
+  const res = await fetch(endpoint, {
+    method: "PUT",
+    headers: {
+      "x-ms-blob-type": "BlockBlob",
+      "Content-Type": contentType,
+    },
+    body: payload,
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Không thể lưu tệp lên Azure Blob (${res.status}).`);
+  }
+}
+
 function detectImageType(buf: Buffer): { ext: "jpg" | "png" | "webp"; mime: string } | null {
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
     return { ext: "jpg", mime: "image/jpeg" };
@@ -65,6 +97,19 @@ export async function validateCoverFile(
 }
 
 async function readIndex(): Promise<Record<string, string>> {
+  const blobIndexUrl = getBlobEndpoint("covers.json");
+  if (blobIndexUrl) {
+    try {
+      const res = await fetch(blobIndexUrl, { method: "GET", cache: "no-store" });
+      if (!res.ok) return {};
+      const parsed = (await res.json()) as unknown;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, string>)
+        : {};
+    } catch {
+      return {};
+    }
+  }
   try {
     const raw = await readFile(indexPath(), "utf8");
     const parsed = JSON.parse(raw) as unknown;
@@ -83,12 +128,28 @@ export async function saveCoverImage(
   const checked = await validateCoverFile(file);
   if (!checked.ok) return checked;
 
+  const filename = `${randomUUID()}.${checked.ext}`;
+  const url = `/api/uploads/activity-cover/${filename}`;
+  const mime = checked.ext === "png" ? "image/png" : checked.ext === "webp" ? "image/webp" : "image/jpeg";
+
+  if (getBlobEndpoint(filename)) {
+    try {
+      await putBlob(filename, checked.buffer, mime);
+      await withMetadataLock("azure-blob-covers-index", async () => {
+        const index = await readIndex();
+        index[activityId.toLowerCase()] = url;
+        await putBlob("covers.json", JSON.stringify(index, null, 2), "application/json; charset=utf-8");
+      });
+      return { ok: true, url };
+    } catch {
+      return { ok: false, error: "Không thể lưu ảnh bìa lên kho lưu trữ đám mây." };
+    }
+  }
+
   const dir = uploadDir();
   await mkdir(dir, { recursive: true });
-  const filename = `${randomUUID()}.${checked.ext}`;
   await writeFile(path.join(dir, filename), checked.buffer);
 
-  const url = `/api/uploads/activity-cover/${filename}`;
   await withMetadataLock(indexPath(), async () => {
     const index = await readIndex();
     index[activityId.toLowerCase()] = url;
@@ -120,10 +181,23 @@ export async function readCoverFile(
   filename: string,
 ): Promise<{ buffer: Buffer; mime: string } | null> {
   if (!SAFE_FILE_RE.test(filename)) return null;
+  const ext = filename.split(".").pop();
+  const mime = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+
+  const blobFileUrl = getBlobEndpoint(filename);
+  if (blobFileUrl) {
+    try {
+      const res = await fetch(blobFileUrl, { method: "GET", cache: "no-store" });
+      if (!res.ok) return null;
+      const buffer = Buffer.from(await res.arrayBuffer());
+      return { buffer, mime };
+    } catch {
+      return null;
+    }
+  }
+
   try {
     const buffer = await readFile(path.join(uploadDir(), filename));
-    const ext = filename.split(".").pop();
-    const mime = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
     return { buffer, mime };
   } catch {
     return null;

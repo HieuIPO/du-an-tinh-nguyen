@@ -3,7 +3,7 @@ set -euo pipefail
 
 # ==============================================================================
 # Script khởi tạo hạ tầng Azure for Students (vùng eastasia) + OIDC GitHub Actions
-# Idempotent (chạy lại an toàn) & dùng Consumption Workload Profile để gắn Azure Files.
+# Tương thích ACA Express (Azure for Students) + lưu ảnh bìa bền vững qua Azure Blob SAS.
 # ==============================================================================
 
 RG="rg-tinh-nguyen-sv"
@@ -13,7 +13,7 @@ SQL_SERVER="sql-tinhnguyen-${SUFFIX}"
 SQL_DB="VolunteerPortalDb"
 SQL_ADMIN="sqladminuser"
 STORAGE_ACCOUNT="sttinhnguyen${SUFFIX}"
-FILE_SHARE="activity-covers"
+BLOB_CONTAINER="activity-covers"
 LAW_NAME="law-tinh-nguyen-sv"
 ACA_ENV="cae-tinh-nguyen-sv"
 API_APP="ca-volunteer-api"
@@ -94,7 +94,7 @@ az sql server firewall-rule create \
 
 SQL_CONN="Server=tcp:${SQL_SERVER}.database.windows.net,1433;Initial Catalog=${SQL_DB};User ID=${SQL_ADMIN};Password=${SQL_PASSWORD};Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
 
-echo "=== [3/7] Kiểm tra Azure Storage ($STORAGE_ACCOUNT) & File Share ($FILE_SHARE) ==="
+echo "=== [3/7] Kiểm tra Azure Storage ($STORAGE_ACCOUNT) & Blob Container ($BLOB_CONTAINER) ==="
 if ! az storage account show -g "$RG" -n "$STORAGE_ACCOUNT" >/dev/null 2>&1; then
   az storage account create \
     --resource-group "$RG" \
@@ -108,17 +108,24 @@ fi
 
 STORAGE_KEY=$(az storage account keys list -g "$RG" -n "$STORAGE_ACCOUNT" --query "[0].value" -o tsv --only-show-errors)
 
-if ! az storage share-rm show -g "$RG" --storage-account "$STORAGE_ACCOUNT" -n "$FILE_SHARE" >/dev/null 2>&1; then
-  az storage share-rm create \
-    --resource-group "$RG" \
-    --storage-account "$STORAGE_ACCOUNT" \
-    --name "$FILE_SHARE" \
-    --quota 5 -o none
-else
-  echo "   File Share $FILE_SHARE đã tồn tại."
-fi
+az storage container create \
+  --account-name "$STORAGE_ACCOUNT" \
+  --account-key "$STORAGE_KEY" \
+  --name "$BLOB_CONTAINER" \
+  --only-show-errors -o none
 
-echo "=== [4/7] Tạo Container Apps Environment Consumption Workload Profile ($ACA_ENV) ==="
+SAS_EXPIRY=$(date -u -d "+365 days" '+%Y-%m-%dT%H:%MZ')
+SAS_TOKEN=$(az storage container generate-sas \
+  --account-name "$STORAGE_ACCOUNT" \
+  --account-key "$STORAGE_KEY" \
+  --name "$BLOB_CONTAINER" \
+  --permissions racwdl \
+  --expiry "$SAS_EXPIRY" \
+  --https-only \
+  --only-show-errors -o tsv)
+BLOB_SAS_URL="https://${STORAGE_ACCOUNT}.blob.core.windows.net/${BLOB_CONTAINER}?${SAS_TOKEN}"
+
+echo "=== [4/7] Kiểm tra / Tạo Container Apps Environment ($ACA_ENV) ==="
 az extension add --name containerapp --upgrade --yes -o none --only-show-errors || true
 
 if ! az monitor log-analytics workspace show -g "$RG" -n "$LAW_NAME" >/dev/null 2>&1; then
@@ -131,84 +138,15 @@ fi
 LAW_ID=$(az monitor log-analytics workspace show -g "$RG" -n "$LAW_NAME" --query customerId -o tsv)
 LAW_KEY=$(az monitor log-analytics workspace get-shared-keys -g "$RG" -n "$LAW_NAME" --query primarySharedKey -o tsv --only-show-errors)
 
-# Kiểm tra xem uploads-share đã tồn tại trên Environment chưa; nếu chưa (do env cũ là Express) thì xóa env Express cũ và dựng bằng ARM chuẩn 2024-03-01
-if ! az resource show -g "$RG" --resource-type "Microsoft.App/managedEnvironments/storages" -n "${ACA_ENV}/uploads-share" >/dev/null 2>&1; then
-  if az containerapp env show -g "$RG" -n "$ACA_ENV" >/dev/null 2>&1; then
-    echo "   Xóa Environment Express cũ ($ACA_ENV) để dựng chuẩn ARM 2024-03-01 (hỗ trợ Azure Files)..."
-    az containerapp env delete -g "$RG" -n "$ACA_ENV" --yes -o none
-  fi
-
-  ARM_TPL=$(mktemp)
-  cat > "$ARM_TPL" <<'JSON'
-{
-  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
-  "contentVersion": "1.0.0.0",
-  "parameters": {
-    "envName": { "type": "string" },
-    "location": { "type": "string" },
-    "lawCustomerId": { "type": "string" },
-    "lawSharedKey": { "type": "securestring" },
-    "storageAccountName": { "type": "string" },
-    "storageAccountKey": { "type": "securestring" },
-    "fileShareName": { "type": "string" }
-  },
-  "resources": [
-    {
-      "type": "Microsoft.App/managedEnvironments",
-      "apiVersion": "2024-03-01",
-      "name": "[parameters('envName')]",
-      "location": "[parameters('location')]",
-      "properties": {
-        "appLogsConfiguration": {
-          "destination": "log-analytics",
-          "logAnalyticsConfiguration": {
-            "customerId": "[parameters('lawCustomerId')]",
-            "sharedKey": "[parameters('lawSharedKey')]"
-          }
-        },
-        "workloadProfiles": [
-          {
-            "name": "Consumption",
-            "workloadProfileType": "Consumption"
-          }
-        ]
-      }
-    },
-    {
-      "type": "Microsoft.App/managedEnvironments/storages",
-      "apiVersion": "2024-03-01",
-      "name": "[format('{0}/uploads-share', parameters('envName'))]",
-      "dependsOn": [
-        "[resourceId('Microsoft.App/managedEnvironments', parameters('envName'))]"
-      ],
-      "properties": {
-        "azureFile": {
-          "accountName": "[parameters('storageAccountName')]",
-          "accountKey": "[parameters('storageAccountKey')]",
-          "shareName": "[parameters('fileShareName')]",
-          "accessMode": "ReadWrite"
-        }
-      }
-    }
-  ]
-}
-JSON
-
-  echo "   Đang triển khai ARM ManagedEnvironment + AzureFile storage (khoảng 1-2 phút)..."
-  az deployment group create \
+if ! az containerapp env show -g "$RG" -n "$ACA_ENV" >/dev/null 2>&1; then
+  az containerapp env create \
     --resource-group "$RG" \
-    --template-file "$ARM_TPL" \
-    --parameters \
-      envName="$ACA_ENV" \
-      location="$LOCATION" \
-      lawCustomerId="$LAW_ID" \
-      lawSharedKey="$LAW_KEY" \
-      storageAccountName="$STORAGE_ACCOUNT" \
-      storageAccountKey="$STORAGE_KEY" \
-      fileShareName="$FILE_SHARE" -o none
-  rm -f "$ARM_TPL"
+    --name "$ACA_ENV" \
+    --location "$LOCATION" \
+    --logs-workspace-id "$LAW_ID" \
+    --logs-workspace-key "$LAW_KEY" -o none
 else
-  echo "   Environment $ACA_ENV + uploads-share đã sẵn sàng."
+  echo "   Container Apps Environment $ACA_ENV đã sẵn sàng."
 fi
 
 echo "=== [5/7] Tạo / Cập nhật Container App Backend ($API_APP) ==="
@@ -241,11 +179,19 @@ if ! az containerapp show -g "$RG" -n "$API_APP" >/dev/null 2>&1; then
       "Blockchain__RpcUrl=https://ethereum-sepolia-rpc.publicnode.com" \
       "Blockchain__ContractAddress=$SEPOLIA_CONTRACT" \
       "Blockchain__PrivateKey=secretref:blockchain-private-key" -o none
+else
+  az containerapp secret set \
+    --resource-group "$RG" \
+    --name "$API_APP" \
+    --secrets \
+      "sql-conn=$SQL_CONN" \
+      "jwt-key=$JWT_SIGNING_KEY" \
+      "blockchain-private-key=$BLOCKCHAIN_PRIVATE_KEY" -o none
 fi
 
 API_FQDN=$(az containerapp show -g "$RG" -n "$API_APP" --query properties.configuration.ingress.fqdn -o tsv)
 
-echo "=== [6/7] Tạo / Cập nhật Container App Frontend ($WEB_APP) & Mount Azure Files ==="
+echo "=== [6/7] Tạo / Cập nhật Container App Frontend ($WEB_APP) + Azure Blob SAS ==="
 if ! az containerapp show -g "$RG" -n "$WEB_APP" >/dev/null 2>&1; then
   az containerapp create \
     --resource-group "$RG" \
@@ -256,12 +202,19 @@ if ! az containerapp show -g "$RG" -n "$WEB_APP" >/dev/null 2>&1; then
     --target-port 3000 \
     --min-replicas 0 \
     --max-replicas 2 \
+    --secrets "blob-sas-url=$BLOB_SAS_URL" \
     --env-vars \
       "NODE_ENV=production" \
       "DATA_MODE=api" \
       "PORT=3000" \
       "DOTNET_API_URL=https://${API_FQDN}" \
-      "APP_ORIGIN=https://placeholder.invalid" -o none
+      "APP_ORIGIN=https://placeholder.invalid" \
+      "AZURE_BLOB_SAS_URL=secretref:blob-sas-url" -o none
+else
+  az containerapp secret set \
+    --resource-group "$RG" \
+    --name "$WEB_APP" \
+    --secrets "blob-sas-url=$BLOB_SAS_URL" -o none
 fi
 
 WEB_FQDN=$(az containerapp show -g "$RG" -n "$WEB_APP" --query properties.configuration.ingress.fqdn -o tsv)
@@ -269,7 +222,10 @@ WEB_FQDN=$(az containerapp show -g "$RG" -n "$WEB_APP" --query properties.config
 az containerapp update \
   --resource-group "$RG" \
   --name "$WEB_APP" \
-  --set-env-vars "APP_ORIGIN=https://${WEB_FQDN}" "DOTNET_API_URL=https://${API_FQDN}" -o none
+  --set-env-vars \
+    "APP_ORIGIN=https://${WEB_FQDN}" \
+    "DOTNET_API_URL=https://${API_FQDN}" \
+    "AZURE_BLOB_SAS_URL=secretref:blob-sas-url" -o none
 
 az containerapp update \
   --resource-group "$RG" \
@@ -277,28 +233,6 @@ az containerapp update \
   --set-env-vars \
     "Cors__AllowedOrigins__0=https://${WEB_FQDN}" \
     "Smtp__AppLoginUrl=https://${WEB_FQDN}/dang-nhap" -o none
-
-PY_BIN="/opt/az/bin/python3"
-if [ ! -x "$PY_BIN" ]; then
-  PY_BIN="python3"
-fi
-
-TMP_YAML=$(mktemp)
-az containerapp show -g "$RG" -n "$WEB_APP" -o yaml > "$TMP_YAML"
-"$PY_BIN" - "$TMP_YAML" <<'PY'
-import sys, yaml
-path = sys.argv[1]
-with open(path, "r", encoding="utf-8") as f:
-    doc = yaml.safe_load(f)
-tpl = doc.setdefault("properties", {}).setdefault("template", {})
-tpl["volumes"] = [{"name": "uploads-vol", "storageName": "uploads-share", "storageType": "AzureFile"}]
-for c in tpl.get("containers", []):
-    c["volumeMounts"] = [{"volumeName": "uploads-vol", "mountPath": "/app/.uploads"}]
-with open(path, "w", encoding="utf-8") as f:
-    yaml.safe_dump(doc, f, sort_keys=False)
-PY
-az containerapp update -g "$RG" -n "$WEB_APP" --yaml "$TMP_YAML" -o none
-rm -f "$TMP_YAML"
 
 echo "=== [7/7] Tạo App Registration + OIDC Federated Credential cho GitHub Actions ==="
 APP_DISPLAY="gha-oidc-tinh-nguyen-sv"
