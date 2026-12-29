@@ -131,51 +131,84 @@ fi
 LAW_ID=$(az monitor log-analytics workspace show -g "$RG" -n "$LAW_NAME" --query customerId -o tsv)
 LAW_KEY=$(az monitor log-analytics workspace get-shared-keys -g "$RG" -n "$LAW_NAME" --query primarySharedKey -o tsv --only-show-errors)
 
-create_aca_env() {
-  if az containerapp env create --help 2>&1 | grep -q -- '--environment-mode'; then
-    az containerapp env create \
-      --resource-group "$RG" \
-      --name "$ACA_ENV" \
-      --location "$LOCATION" \
-      --environment-mode WorkloadProfiles \
-      --logs-destination log-analytics \
-      --logs-workspace-id "$LAW_ID" \
-      --logs-workspace-key "$LAW_KEY" -o none
-  else
-    az containerapp env create \
-      --resource-group "$RG" \
-      --name "$ACA_ENV" \
-      --location "$LOCATION" \
-      --enable-workload-profiles \
-      --logs-destination log-analytics \
-      --logs-workspace-id "$LAW_ID" \
-      --logs-workspace-key "$LAW_KEY" -o none
+# Kiểm tra xem uploads-share đã tồn tại trên Environment chưa; nếu chưa (do env cũ là Express) thì xóa env Express cũ và dựng bằng ARM chuẩn 2024-03-01
+if ! az resource show -g "$RG" --resource-type "Microsoft.App/managedEnvironments/storages" -n "${ACA_ENV}/uploads-share" >/dev/null 2>&1; then
+  if az containerapp env show -g "$RG" -n "$ACA_ENV" >/dev/null 2>&1; then
+    echo "   Xóa Environment Express cũ ($ACA_ENV) để dựng chuẩn ARM 2024-03-01 (hỗ trợ Azure Files)..."
+    az containerapp env delete -g "$RG" -n "$ACA_ENV" --yes -o none
   fi
+
+  ARM_TPL=$(mktemp)
+  cat > "$ARM_TPL" <<'JSON'
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "envName": { "type": "string" },
+    "location": { "type": "string" },
+    "lawCustomerId": { "type": "string" },
+    "lawSharedKey": { "type": "securestring" },
+    "storageAccountName": { "type": "string" },
+    "storageAccountKey": { "type": "securestring" },
+    "fileShareName": { "type": "string" }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2024-03-01",
+      "name": "[parameters('envName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "appLogsConfiguration": {
+          "destination": "log-analytics",
+          "logAnalyticsConfiguration": {
+            "customerId": "[parameters('lawCustomerId')]",
+            "sharedKey": "[parameters('lawSharedKey')]"
+          }
+        },
+        "workloadProfiles": [
+          {
+            "name": "Consumption",
+            "workloadProfileType": "Consumption"
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments/storages",
+      "apiVersion": "2024-03-01",
+      "name": "[format('{0}/uploads-share', parameters('envName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments', parameters('envName'))]"
+      ],
+      "properties": {
+        "azureFile": {
+          "accountName": "[parameters('storageAccountName')]",
+          "accountKey": "[parameters('storageAccountKey')]",
+          "shareName": "[parameters('fileShareName')]",
+          "accessMode": "ReadWrite"
+        }
+      }
+    }
+  ]
 }
+JSON
 
-if ! az containerapp env show -g "$RG" -n "$ACA_ENV" >/dev/null 2>&1; then
-  create_aca_env
-fi
-
-if ! az containerapp env storage set \
-  --resource-group "$RG" \
-  --name "$ACA_ENV" \
-  --storage-name uploads-share \
-  --azure-file-account-name "$STORAGE_ACCOUNT" \
-  --azure-file-account-key "$STORAGE_KEY" \
-  --azure-file-share-name "$FILE_SHARE" \
-  --access-mode ReadWrite -o none 2>/dev/null; then
-  echo "   Environment $ACA_ENV đang ở chế độ Express -> xóa và tạo lại ở chế độ WorkloadProfiles để gắn Azure Files..."
-  az containerapp env delete -g "$RG" -n "$ACA_ENV" --yes -o none
-  create_aca_env
-  az containerapp env storage set \
+  echo "   Đang triển khai ARM ManagedEnvironment + AzureFile storage (khoảng 1-2 phút)..."
+  az deployment group create \
     --resource-group "$RG" \
-    --name "$ACA_ENV" \
-    --storage-name uploads-share \
-    --azure-file-account-name "$STORAGE_ACCOUNT" \
-    --azure-file-account-key "$STORAGE_KEY" \
-    --azure-file-share-name "$FILE_SHARE" \
-    --access-mode ReadWrite -o none
+    --template-file "$ARM_TPL" \
+    --parameters \
+      envName="$ACA_ENV" \
+      location="$LOCATION" \
+      lawCustomerId="$LAW_ID" \
+      lawSharedKey="$LAW_KEY" \
+      storageAccountName="$STORAGE_ACCOUNT" \
+      storageAccountKey="$STORAGE_KEY" \
+      fileShareName="$FILE_SHARE" -o none
+  rm -f "$ARM_TPL"
+else
+  echo "   Environment $ACA_ENV + uploads-share đã sẵn sàng."
 fi
 
 echo "=== [5/7] Tạo / Cập nhật Container App Backend ($API_APP) ==="
