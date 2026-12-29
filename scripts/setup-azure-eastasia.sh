@@ -131,33 +131,52 @@ fi
 LAW_ID=$(az monitor log-analytics workspace show -g "$RG" -n "$LAW_NAME" --query customerId -o tsv)
 LAW_KEY=$(az monitor log-analytics workspace get-shared-keys -g "$RG" -n "$LAW_NAME" --query primarySharedKey -o tsv --only-show-errors)
 
-if az containerapp env show -g "$RG" -n "$ACA_ENV" >/dev/null 2>&1; then
-  WP_COUNT=$(az containerapp env show -g "$RG" -n "$ACA_ENV" --query "length(properties.workloadProfiles || \`[]\`)" -o tsv 2>/dev/null || echo "0")
-  if [ "$WP_COUNT" = "0" ]; then
-    echo "   Environment $ACA_ENV đang ở chế độ Express (không hỗ trợ Azure Files) -> xóa để tạo lại chế độ Consumption chuẩn..."
-    az containerapp env delete -g "$RG" -n "$ACA_ENV" --yes -o none
+create_aca_env() {
+  if az containerapp env create --help 2>&1 | grep -q -- '--environment-mode'; then
+    az containerapp env create \
+      --resource-group "$RG" \
+      --name "$ACA_ENV" \
+      --location "$LOCATION" \
+      --environment-mode WorkloadProfiles \
+      --logs-destination log-analytics \
+      --logs-workspace-id "$LAW_ID" \
+      --logs-workspace-key "$LAW_KEY" -o none
+  else
+    az containerapp env create \
+      --resource-group "$RG" \
+      --name "$ACA_ENV" \
+      --location "$LOCATION" \
+      --enable-workload-profiles \
+      --logs-destination log-analytics \
+      --logs-workspace-id "$LAW_ID" \
+      --logs-workspace-key "$LAW_KEY" -o none
   fi
-fi
+}
 
 if ! az containerapp env show -g "$RG" -n "$ACA_ENV" >/dev/null 2>&1; then
-  az containerapp env create \
-    --resource-group "$RG" \
-    --name "$ACA_ENV" \
-    --location "$LOCATION" \
-    --enable-workload-profiles \
-    --logs-destination log-analytics \
-    --logs-workspace-id "$LAW_ID" \
-    --logs-workspace-key "$LAW_KEY" -o none
+  create_aca_env
 fi
 
-az containerapp env storage set \
+if ! az containerapp env storage set \
   --resource-group "$RG" \
   --name "$ACA_ENV" \
   --storage-name uploads-share \
   --azure-file-account-name "$STORAGE_ACCOUNT" \
   --azure-file-account-key "$STORAGE_KEY" \
   --azure-file-share-name "$FILE_SHARE" \
-  --access-mode ReadWrite -o none
+  --access-mode ReadWrite -o none 2>/dev/null; then
+  echo "   Environment $ACA_ENV đang ở chế độ Express -> xóa và tạo lại ở chế độ WorkloadProfiles để gắn Azure Files..."
+  az containerapp env delete -g "$RG" -n "$ACA_ENV" --yes -o none
+  create_aca_env
+  az containerapp env storage set \
+    --resource-group "$RG" \
+    --name "$ACA_ENV" \
+    --storage-name uploads-share \
+    --azure-file-account-name "$STORAGE_ACCOUNT" \
+    --azure-file-account-key "$STORAGE_KEY" \
+    --azure-file-share-name "$FILE_SHARE" \
+    --access-mode ReadWrite -o none
+fi
 
 echo "=== [5/7] Tạo / Cập nhật Container App Backend ($API_APP) ==="
 if ! az containerapp show -g "$RG" -n "$API_APP" >/dev/null 2>&1; then
