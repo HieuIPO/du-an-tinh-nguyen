@@ -228,9 +228,12 @@ jobs:
           echo "Testing Frontend login page: https://$WEB_FQDN/dang-nhap"
           WEB_STATUS=$(curl -fsSL -o /dev/null -w "%{http_code}" "https://$WEB_FQDN/dang-nhap")
           echo "Frontend HTTP Status: $WEB_STATUS"
+          VERIFY_STATUS=$(curl -fsSL -o /dev/null -w "%{http_code}" "https://$WEB_FQDN/xac-minh-chung-nhan")
+          echo "Blockchain Verify Page HTTP Status: $VERIFY_STATUS"
           {
             echo "### Azure Container Apps Deployment Summary"
             echo "- **Frontend HTTPS:** https://$WEB_FQDN"
+            echo "- **Blockchain Verify Page:** https://$WEB_FQDN/xac-minh-chung-nhan"
             echo "- **Backend API HTTPS:** https://$API_FQDN"
             echo "- **Commit:** \`${{ needs.build-and-push.outputs.short_sha }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
