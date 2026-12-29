@@ -3,7 +3,7 @@ set -euo pipefail
 
 # ==============================================================================
 # Script khởi tạo hạ tầng Azure for Students (vùng eastasia) + OIDC GitHub Actions
-# Idempotent (chạy lại an toàn nếu dở dang) & tự đăng ký Resource Providers.
+# Idempotent (chạy lại an toàn) & dùng Consumption Workload Profile để gắn Azure Files.
 # ==============================================================================
 
 RG="rg-tinh-nguyen-sv"
@@ -46,23 +46,23 @@ fi
 JWT_SIGNING_KEY=$(openssl rand -base64 48 | tr -d '\n')
 
 echo ""
-echo "=== [0/7] Đăng ký Azure Resource Providers (Microsoft.Sql, Storage, OperationalInsights, App) ==="
+echo "=== [0/7] Kiểm tra Azure Resource Providers ==="
 for ns in Microsoft.Sql Microsoft.Storage Microsoft.OperationalInsights Microsoft.App; do
   STATE=$(az provider show --namespace "$ns" --query registrationState -o tsv 2>/dev/null || echo "NotRegistered")
   if [ "$STATE" != "Registered" ]; then
-    echo "   Đang đăng ký $ns (có thể mất 30-90 giây)..."
+    echo "   Đang đăng ký $ns..."
     az provider register --namespace "$ns" --wait -o none
   else
     echo "   $ns: Đã đăng ký."
   fi
 done
 
-echo "=== [1/7] Tạo Resource Group $RG tại $LOCATION ==="
+echo "=== [1/7] Kiểm tra Resource Group $RG ==="
 az group create --name "$RG" --location "$LOCATION" -o none
 
-echo "=== [2/7] Kiểm tra / Tạo Azure SQL Server ($SQL_SERVER) & Database ($SQL_DB - Basic) ==="
+echo "=== [2/7] Kiểm tra Azure SQL Server ($SQL_SERVER) & Database ($SQL_DB) ==="
 if az sql server show -g "$RG" -n "$SQL_SERVER" >/dev/null 2>&1; then
-  echo "   SQL Server $SQL_SERVER đã tồn tại -> cập nhật lại mật khẩu admin cho đồng bộ."
+  echo "   SQL Server $SQL_SERVER đã tồn tại -> đồng bộ mật khẩu admin."
   az sql server update -g "$RG" -n "$SQL_SERVER" -p "$SQL_PASSWORD" -o none
 else
   az sql server create \
@@ -94,26 +94,19 @@ az sql server firewall-rule create \
 
 SQL_CONN="Server=tcp:${SQL_SERVER}.database.windows.net,1433;Initial Catalog=${SQL_DB};User ID=${SQL_ADMIN};Password=${SQL_PASSWORD};Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
 
-echo "=== [3/7] Tạo Azure Storage ($STORAGE_ACCOUNT) & File Share ($FILE_SHARE) ==="
+echo "=== [3/7] Kiểm tra Azure Storage ($STORAGE_ACCOUNT) & File Share ($FILE_SHARE) ==="
 if ! az storage account show -g "$RG" -n "$STORAGE_ACCOUNT" >/dev/null 2>&1; then
-  # Đợi ngắn nếu Microsoft.Storage vừa mới chuyển sang Registered để cache RP đồng bộ
-  for attempt in 1 2 3 4; do
-    if az storage account create \
-      --resource-group "$RG" \
-      --name "$STORAGE_ACCOUNT" \
-      --location "$LOCATION" \
-      --sku Standard_LRS \
-      --kind StorageV2 -o none; then
-      break
-    fi
-    echo "   Đợi Azure đồng bộ subscription cho Microsoft.Storage (lần $attempt)..."
-    sleep 15
-  done
+  az storage account create \
+    --resource-group "$RG" \
+    --name "$STORAGE_ACCOUNT" \
+    --location "$LOCATION" \
+    --sku Standard_LRS \
+    --kind StorageV2 -o none
 else
   echo "   Storage Account $STORAGE_ACCOUNT đã tồn tại."
 fi
 
-STORAGE_KEY=$(az storage account keys list -g "$RG" -n "$STORAGE_ACCOUNT" --query "[0].value" -o tsv)
+STORAGE_KEY=$(az storage account keys list -g "$RG" -n "$STORAGE_ACCOUNT" --query "[0].value" -o tsv --only-show-errors)
 
 if ! az storage share-rm show -g "$RG" --storage-account "$STORAGE_ACCOUNT" -n "$FILE_SHARE" >/dev/null 2>&1; then
   az storage share-rm create \
@@ -121,10 +114,12 @@ if ! az storage share-rm show -g "$RG" --storage-account "$STORAGE_ACCOUNT" -n "
     --storage-account "$STORAGE_ACCOUNT" \
     --name "$FILE_SHARE" \
     --quota 5 -o none
+else
+  echo "   File Share $FILE_SHARE đã tồn tại."
 fi
 
-echo "=== [4/7] Tạo Log Analytics & Container Apps Environment ($ACA_ENV) ==="
-az extension add --name containerapp --upgrade --yes -o none
+echo "=== [4/7] Tạo Container Apps Environment Consumption Workload Profile ($ACA_ENV) ==="
+az extension add --name containerapp --upgrade --yes -o none --only-show-errors || true
 
 if ! az monitor log-analytics workspace show -g "$RG" -n "$LAW_NAME" >/dev/null 2>&1; then
   az monitor log-analytics workspace create \
@@ -134,13 +129,23 @@ if ! az monitor log-analytics workspace show -g "$RG" -n "$LAW_NAME" >/dev/null 
 fi
 
 LAW_ID=$(az monitor log-analytics workspace show -g "$RG" -n "$LAW_NAME" --query customerId -o tsv)
-LAW_KEY=$(az monitor log-analytics workspace get-shared-keys -g "$RG" -n "$LAW_NAME" --query primarySharedKey -o tsv)
+LAW_KEY=$(az monitor log-analytics workspace get-shared-keys -g "$RG" -n "$LAW_NAME" --query primarySharedKey -o tsv --only-show-errors)
+
+if az containerapp env show -g "$RG" -n "$ACA_ENV" >/dev/null 2>&1; then
+  WP_COUNT=$(az containerapp env show -g "$RG" -n "$ACA_ENV" --query "length(properties.workloadProfiles || \`[]\`)" -o tsv 2>/dev/null || echo "0")
+  if [ "$WP_COUNT" = "0" ]; then
+    echo "   Environment $ACA_ENV đang ở chế độ Express (không hỗ trợ Azure Files) -> xóa để tạo lại chế độ Consumption chuẩn..."
+    az containerapp env delete -g "$RG" -n "$ACA_ENV" --yes -o none
+  fi
+fi
 
 if ! az containerapp env show -g "$RG" -n "$ACA_ENV" >/dev/null 2>&1; then
   az containerapp env create \
     --resource-group "$RG" \
     --name "$ACA_ENV" \
     --location "$LOCATION" \
+    --enable-workload-profiles \
+    --logs-destination log-analytics \
     --logs-workspace-id "$LAW_ID" \
     --logs-workspace-key "$LAW_KEY" -o none
 fi
@@ -221,9 +226,14 @@ az containerapp update \
     "Cors__AllowedOrigins__0=https://${WEB_FQDN}" \
     "Smtp__AppLoginUrl=https://${WEB_FQDN}/dang-nhap" -o none
 
+PY_BIN="/opt/az/bin/python3"
+if [ ! -x "$PY_BIN" ]; then
+  PY_BIN="python3"
+fi
+
 TMP_YAML=$(mktemp)
 az containerapp show -g "$RG" -n "$WEB_APP" -o yaml > "$TMP_YAML"
-python3 - "$TMP_YAML" <<'PY'
+"$PY_BIN" - "$TMP_YAML" <<'PY'
 import sys, yaml
 path = sys.argv[1]
 with open(path, "r", encoding="utf-8") as f:
@@ -254,15 +264,20 @@ az role assignment create \
   --assignee-object-id "$SP_ID" \
   --assignee-principal-type ServicePrincipal \
   --role Contributor \
-  --scope "/subscriptions/${SUB_ID}/resourceGroups/${RG}" -o none || true
+  --scope "/subscriptions/${SUB_ID}/resourceGroups/${RG}" -o none 2>/dev/null || true
 
-az ad app federated-credential create --id "$OBJ_ID" --parameters "{
-  \"name\": \"github-main-branch\",
-  \"issuer\": \"https://token.actions.githubusercontent.com\",
-  \"subject\": \"repo:${GH_REPO}:ref:refs/heads/main\",
-  \"description\": \"GitHub Actions deploy from main\",
-  \"audiences\": [\"api://AzureADTokenExchange\"]
-}" -o none || true
+FED_JSON=$(mktemp)
+cat > "$FED_JSON" <<EOF
+{
+  "name": "github-main-branch",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "subject": "repo:${GH_REPO}:ref:refs/heads/main",
+  "description": "GitHub Actions deploy from main",
+  "audiences": ["api://AzureADTokenExchange"]
+}
+EOF
+az ad app federated-credential create --id "$OBJ_ID" --parameters @"$FED_JSON" -o none 2>/dev/null || true
+rm -f "$FED_JSON"
 
 echo ""
 echo "=================================================================="
