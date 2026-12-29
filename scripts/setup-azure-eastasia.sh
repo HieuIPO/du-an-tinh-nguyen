@@ -3,7 +3,7 @@ set -euo pipefail
 
 # ==============================================================================
 # Script khởi tạo hạ tầng Azure for Students (vùng eastasia) + OIDC GitHub Actions
-# Chạy trực tiếp trên Azure Cloud Shell (Bash) — KHÔNG lưu cứng bất kỳ mật khẩu/key nào.
+# Idempotent (chạy lại an toàn nếu dở dang) & tự đăng ký Resource Providers.
 # ==============================================================================
 
 RG="rg-tinh-nguyen-sv"
@@ -29,7 +29,7 @@ SUB_NAME=$(az account show --query name -o tsv)
 echo "Subscription: $SUB_NAME ($SUB_ID) | Region: $LOCATION"
 
 echo ""
-read -rsp "1) Nhập mật khẩu mới cho Azure SQL ($SQL_ADMIN, >=10 ký tự có chữ hoa/thường/số/ký tự đặc biệt): " SQL_PASSWORD
+read -rsp "1) Nhập mật khẩu cho Azure SQL ($SQL_ADMIN, >=10 ký tự): " SQL_PASSWORD
 echo ""
 if [ "${#SQL_PASSWORD}" -lt 10 ]; then
   echo "Lỗi: Mật khẩu SQL cần tối thiểu 10 ký tự."
@@ -43,32 +43,47 @@ if [ -z "$BLOCKCHAIN_PRIVATE_KEY" ]; then
   exit 1
 fi
 
-read -rp "3) Nếu package GHCR đang ở chế độ Private, nhập GitHub Username của bạn (hoặc bấm Enter nếu Public): " GHCR_USER
-GHCR_PAT=""
-if [ -n "$GHCR_USER" ]; then
-  read -rsp "   Nhập GitHub Personal Access Token (quyền read:packages): " GHCR_PAT
-  echo ""
-fi
-
 JWT_SIGNING_KEY=$(openssl rand -base64 48 | tr -d '\n')
 
 echo ""
+echo "=== [0/7] Đăng ký Azure Resource Providers (Microsoft.Sql, Storage, OperationalInsights, App) ==="
+for ns in Microsoft.Sql Microsoft.Storage Microsoft.OperationalInsights Microsoft.App; do
+  STATE=$(az provider show --namespace "$ns" --query registrationState -o tsv 2>/dev/null || echo "NotRegistered")
+  if [ "$STATE" != "Registered" ]; then
+    echo "   Đang đăng ký $ns (có thể mất 30-90 giây)..."
+    az provider register --namespace "$ns" --wait -o none
+  else
+    echo "   $ns: Đã đăng ký."
+  fi
+done
+
 echo "=== [1/7] Tạo Resource Group $RG tại $LOCATION ==="
 az group create --name "$RG" --location "$LOCATION" -o none
 
-echo "=== [2/7] Tạo Azure SQL Server ($SQL_SERVER) & Database ($SQL_DB - Basic) ==="
-az sql server create \
-  --resource-group "$RG" \
-  --location "$LOCATION" \
-  --name "$SQL_SERVER" \
-  --admin-user "$SQL_ADMIN" \
-  --admin-password "$SQL_PASSWORD" -o none
+echo "=== [2/7] Kiểm tra / Tạo Azure SQL Server ($SQL_SERVER) & Database ($SQL_DB - Basic) ==="
+if az sql server show -g "$RG" -n "$SQL_SERVER" >/dev/null 2>&1; then
+  echo "   SQL Server $SQL_SERVER đã tồn tại -> cập nhật lại mật khẩu admin cho đồng bộ."
+  az sql server update -g "$RG" -n "$SQL_SERVER" -p "$SQL_PASSWORD" -o none
+else
+  az sql server create \
+    --resource-group "$RG" \
+    --location "$LOCATION" \
+    --name "$SQL_SERVER" \
+    --admin-user "$SQL_ADMIN" \
+    --admin-password "$SQL_PASSWORD" -o none
+fi
 
-az sql db create \
-  --resource-group "$RG" \
-  --server "$SQL_SERVER" \
-  --name "$SQL_DB" \
-  --edition Basic -o none
+if ! az sql db show -g "$RG" -s "$SQL_SERVER" -n "$SQL_DB" >/dev/null 2>&1; then
+  az sql db create \
+    --resource-group "$RG" \
+    --server "$SQL_SERVER" \
+    --name "$SQL_DB" \
+    --edition Basic \
+    --backup-storage-redundancy Local \
+    --yes -o none
+else
+  echo "   SQL Database $SQL_DB đã tồn tại."
+fi
 
 az sql server firewall-rule create \
   --resource-group "$RG" \
@@ -80,38 +95,55 @@ az sql server firewall-rule create \
 SQL_CONN="Server=tcp:${SQL_SERVER}.database.windows.net,1433;Initial Catalog=${SQL_DB};User ID=${SQL_ADMIN};Password=${SQL_PASSWORD};Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;"
 
 echo "=== [3/7] Tạo Azure Storage ($STORAGE_ACCOUNT) & File Share ($FILE_SHARE) ==="
-az storage account create \
-  --resource-group "$RG" \
-  --name "$STORAGE_ACCOUNT" \
-  --location "$LOCATION" \
-  --sku Standard_LRS \
-  --kind StorageV2 -o none
+if ! az storage account show -g "$RG" -n "$STORAGE_ACCOUNT" >/dev/null 2>&1; then
+  # Đợi ngắn nếu Microsoft.Storage vừa mới chuyển sang Registered để cache RP đồng bộ
+  for attempt in 1 2 3 4; do
+    if az storage account create \
+      --resource-group "$RG" \
+      --name "$STORAGE_ACCOUNT" \
+      --location "$LOCATION" \
+      --sku Standard_LRS \
+      --kind StorageV2 -o none; then
+      break
+    fi
+    echo "   Đợi Azure đồng bộ subscription cho Microsoft.Storage (lần $attempt)..."
+    sleep 15
+  done
+else
+  echo "   Storage Account $STORAGE_ACCOUNT đã tồn tại."
+fi
 
 STORAGE_KEY=$(az storage account keys list -g "$RG" -n "$STORAGE_ACCOUNT" --query "[0].value" -o tsv)
 
-az storage share-rm create \
-  --resource-group "$RG" \
-  --storage-account "$STORAGE_ACCOUNT" \
-  --name "$FILE_SHARE" \
-  --quota 5 -o none
+if ! az storage share-rm show -g "$RG" --storage-account "$STORAGE_ACCOUNT" -n "$FILE_SHARE" >/dev/null 2>&1; then
+  az storage share-rm create \
+    --resource-group "$RG" \
+    --storage-account "$STORAGE_ACCOUNT" \
+    --name "$FILE_SHARE" \
+    --quota 5 -o none
+fi
 
 echo "=== [4/7] Tạo Log Analytics & Container Apps Environment ($ACA_ENV) ==="
 az extension add --name containerapp --upgrade --yes -o none
 
-az monitor log-analytics workspace create \
-  --resource-group "$RG" \
-  --workspace-name "$LAW_NAME" \
-  --location "$LOCATION" -o none
+if ! az monitor log-analytics workspace show -g "$RG" -n "$LAW_NAME" >/dev/null 2>&1; then
+  az monitor log-analytics workspace create \
+    --resource-group "$RG" \
+    --workspace-name "$LAW_NAME" \
+    --location "$LOCATION" -o none
+fi
 
 LAW_ID=$(az monitor log-analytics workspace show -g "$RG" -n "$LAW_NAME" --query customerId -o tsv)
 LAW_KEY=$(az monitor log-analytics workspace get-shared-keys -g "$RG" -n "$LAW_NAME" --query primarySharedKey -o tsv)
 
-az containerapp env create \
-  --resource-group "$RG" \
-  --name "$ACA_ENV" \
-  --location "$LOCATION" \
-  --logs-workspace-id "$LAW_ID" \
-  --logs-workspace-key "$LAW_KEY" -o none
+if ! az containerapp env show -g "$RG" -n "$ACA_ENV" >/dev/null 2>&1; then
+  az containerapp env create \
+    --resource-group "$RG" \
+    --name "$ACA_ENV" \
+    --location "$LOCATION" \
+    --logs-workspace-id "$LAW_ID" \
+    --logs-workspace-key "$LAW_KEY" -o none
+fi
 
 az containerapp env storage set \
   --resource-group "$RG" \
@@ -122,69 +154,65 @@ az containerapp env storage set \
   --azure-file-share-name "$FILE_SHARE" \
   --access-mode ReadWrite -o none
 
-REGISTRY_ARGS=()
-if [ -n "$GHCR_USER" ] && [ -n "$GHCR_PAT" ]; then
-  REGISTRY_ARGS=(--registry-server ghcr.io --registry-username "$GHCR_USER" --registry-password "$GHCR_PAT")
+echo "=== [5/7] Tạo / Cập nhật Container App Backend ($API_APP) ==="
+if ! az containerapp show -g "$RG" -n "$API_APP" >/dev/null 2>&1; then
+  az containerapp create \
+    --resource-group "$RG" \
+    --name "$API_APP" \
+    --environment "$ACA_ENV" \
+    --image "ghcr.io/${GH_OWNER_LC}/volunteer-api:latest" \
+    --ingress external \
+    --target-port 8080 \
+    --min-replicas 0 \
+    --max-replicas 2 \
+    --secrets \
+      "sql-conn=$SQL_CONN" \
+      "jwt-key=$JWT_SIGNING_KEY" \
+      "blockchain-private-key=$BLOCKCHAIN_PRIVATE_KEY" \
+    --env-vars \
+      "ASPNETCORE_ENVIRONMENT=Production" \
+      "ASPNETCORE_HTTP_PORTS=8080" \
+      "DOTNET_RUNNING_IN_CONTAINER=true" \
+      "ConnectionStrings__DefaultConnection=secretref:sql-conn" \
+      "Jwt__Issuer=Volunteer.WebAPI" \
+      "Jwt__Audience=Volunteer.Frontend" \
+      "Jwt__SigningKey=secretref:jwt-key" \
+      "Database__AutoMigrateAndSeed=false" \
+      "Blockchain__Mode=Sepolia" \
+      "Blockchain__Network=sepolia" \
+      "Blockchain__ChainId=11155111" \
+      "Blockchain__RpcUrl=https://ethereum-sepolia-rpc.publicnode.com" \
+      "Blockchain__ContractAddress=$SEPOLIA_CONTRACT" \
+      "Blockchain__PrivateKey=secretref:blockchain-private-key" -o none
 fi
-
-echo "=== [5/7] Tạo Container App Backend ($API_APP) ==="
-az containerapp create \
-  --resource-group "$RG" \
-  --name "$API_APP" \
-  --environment "$ACA_ENV" \
-  --image "ghcr.io/${GH_OWNER_LC}/volunteer-api:latest" \
-  "${REGISTRY_ARGS[@]}" \
-  --ingress external \
-  --target-port 8080 \
-  --min-replicas 0 \
-  --max-replicas 2 \
-  --secrets \
-    "sql-conn=$SQL_CONN" \
-    "jwt-key=$JWT_SIGNING_KEY" \
-    "blockchain-private-key=$BLOCKCHAIN_PRIVATE_KEY" \
-  --env-vars \
-    "ASPNETCORE_ENVIRONMENT=Production" \
-    "ASPNETCORE_HTTP_PORTS=8080" \
-    "DOTNET_RUNNING_IN_CONTAINER=true" \
-    "ConnectionStrings__DefaultConnection=secretref:sql-conn" \
-    "Jwt__Issuer=Volunteer.WebAPI" \
-    "Jwt__Audience=Volunteer.Frontend" \
-    "Jwt__SigningKey=secretref:jwt-key" \
-    "Database__AutoMigrateAndSeed=false" \
-    "Blockchain__Mode=Sepolia" \
-    "Blockchain__Network=sepolia" \
-    "Blockchain__ChainId=11155111" \
-    "Blockchain__RpcUrl=https://ethereum-sepolia-rpc.publicnode.com" \
-    "Blockchain__ContractAddress=$SEPOLIA_CONTRACT" \
-    "Blockchain__PrivateKey=secretref:blockchain-private-key" -o none
 
 API_FQDN=$(az containerapp show -g "$RG" -n "$API_APP" --query properties.configuration.ingress.fqdn -o tsv)
 
-echo "=== [6/7] Tạo Container App Frontend ($WEB_APP) & Mount Azure Files (/app/.uploads) ==="
-az containerapp create \
-  --resource-group "$RG" \
-  --name "$WEB_APP" \
-  --environment "$ACA_ENV" \
-  --image "ghcr.io/${GH_OWNER_LC}/volunteer-web:latest" \
-  "${REGISTRY_ARGS[@]}" \
-  --ingress external \
-  --target-port 3000 \
-  --min-replicas 0 \
-  --max-replicas 2 \
-  --env-vars \
-    "NODE_ENV=production" \
-    "DATA_MODE=api" \
-    "PORT=3000" \
-    "DOTNET_API_URL=https://${API_FQDN}" \
-    "APP_ORIGIN=https://placeholder.invalid" -o none
+echo "=== [6/7] Tạo / Cập nhật Container App Frontend ($WEB_APP) & Mount Azure Files ==="
+if ! az containerapp show -g "$RG" -n "$WEB_APP" >/dev/null 2>&1; then
+  az containerapp create \
+    --resource-group "$RG" \
+    --name "$WEB_APP" \
+    --environment "$ACA_ENV" \
+    --image "ghcr.io/${GH_OWNER_LC}/volunteer-web:latest" \
+    --ingress external \
+    --target-port 3000 \
+    --min-replicas 0 \
+    --max-replicas 2 \
+    --env-vars \
+      "NODE_ENV=production" \
+      "DATA_MODE=api" \
+      "PORT=3000" \
+      "DOTNET_API_URL=https://${API_FQDN}" \
+      "APP_ORIGIN=https://placeholder.invalid" -o none
+fi
 
 WEB_FQDN=$(az containerapp show -g "$RG" -n "$WEB_APP" --query properties.configuration.ingress.fqdn -o tsv)
 
-# Cập nhật APP_ORIGIN thật cho Web + CORS cho API
 az containerapp update \
   --resource-group "$RG" \
   --name "$WEB_APP" \
-  --set-env-vars "APP_ORIGIN=https://${WEB_FQDN}" -o none
+  --set-env-vars "APP_ORIGIN=https://${WEB_FQDN}" "DOTNET_API_URL=https://${API_FQDN}" -o none
 
 az containerapp update \
   --resource-group "$RG" \
@@ -193,7 +221,6 @@ az containerapp update \
     "Cors__AllowedOrigins__0=https://${WEB_FQDN}" \
     "Smtp__AppLoginUrl=https://${WEB_FQDN}/dang-nhap" -o none
 
-# Mount Azure Files volume uploads-share vào /app/.uploads trên ca-volunteer-web
 TMP_YAML=$(mktemp)
 az containerapp show -g "$RG" -n "$WEB_APP" -o yaml > "$TMP_YAML"
 python3 - "$TMP_YAML" <<'PY'
@@ -243,7 +270,7 @@ echo "HOÀN TẤT KHỞI TẠO HẠ TẦNG AZURE!"
 echo "Link Web chính thức (HTTPS): https://${WEB_FQDN}"
 echo "Link API Backend (HTTPS):    https://${API_FQDN}"
 echo "------------------------------------------------------------------"
-echo "Hãy khai báo 6 GitHub Repository Secrets sau vào:"
+echo "Hãy khai báo 7 GitHub Repository Secrets sau vào:"
 echo "https://github.com/${GH_REPO}/settings/secrets/actions"
 echo ""
 echo "1. AZURE_CLIENT_ID             = ${APP_ID}"
