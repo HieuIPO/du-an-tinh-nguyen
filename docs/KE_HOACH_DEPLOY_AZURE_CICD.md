@@ -1,182 +1,155 @@
-# Kế hoạch Triển khai (Deploy) Azure for Students + Docker + GitHub CI/CD
+# Kế hoạch Triển khai Thực tế (Deploy) — Azure for Students + Docker + GitHub CI/CD
 
 - **Dự án:** Website quản lý và đăng ký hoạt động tình nguyện của sinh viên — Nhóm 2
-- **Ngày lập kế hoạch:** 27/12/2026
-- **Người thực hiện / Phụ trách triển khai:** Nguyễn Trung Hậu
-- **Ngân sách mục tiêu:** Azure for Students (còn ~\$90) — tối ưu chi phí ở mức **~\$6–\$8/tháng**
-- **Phạm vi chốt:**
-  1. **Hạ tầng Azure:** Azure Container Apps (Consumption, `min-replicas 0`, tự cấp HTTPS) + GitHub Container Registry (`ghcr.io`, miễn phí) + Azure SQL Database (`Basic`) + Azure Files Storage mount vào `/app/.uploads` của Frontend.
-  2. **Nhánh CI/CD:** Tự động build & deploy khi push lên **`main`** (sau khi merge `member/hau-backend` vào `main` để có đầy đủ Blockchain Sepolia, EF Core Migration và Excel 3 sheet).
-  3. **Cấu hình tính năng:** Bật **Blockchain Sepolia** (`CertificateRegistry` tại `0xb0FF2C55312F6278ae33d422F27FC050D517B483`, khóa ví lưu trong Azure/GitHub Secrets) + khởi tạo/seed dữ liệu mẫu BTC/SV để demo; chưa bật SMTP Email.
-  4. **Cô lập tài nguyên:** Tạo Resource Group mới hoàn toàn (`rg-tinh-nguyen-sv`), **không chạm vào** các tài nguyên môn cũ (`nhom7`, `cloudsqlservernhom7us`, `CloudServiceDb`, `cloudservice-api-nhom7`, `cloudservice-frontend-nhom7`).
+- **Trạng thái mã nguồn nền:** Nhánh `main` và `member/hau-backend` đã đồng bộ sạch tại commit **`7c29144`** (Backend **91/91 PASS**, Frontend **97/97 PASS**, `lint` / `typecheck` / `build` PASS, **0 migration drift**).
+- **Ngân sách:** Tài khoản **Azure for Students** còn ~**\$90** (tối ưu chi phí vận hành thực tế **~\$5.5 – \$7/tháng**).
+- **Vùng Azure đã xác minh (Pre-flight):** **`eastasia`** (Hồng Kông — nằm trong 5 vùng được phép của subscription `Azure for Students`: `eastasia`, `indonesiacentral`, `japaneast`, `koreacentral`, `indiasouthcentral`; `southeastasia` không được phép).
+- **Quyền GitHub:** Đã xác minh có nút **`New repository secret`** trên `HieuIPO/du-an-tinh-nguyen`.
 
 ---
 
-## 1. Kiến trúc triển khai & Dự toán chi phí
+## 1. Kiểm tra điều kiện tiên quyết thực tế (Pre-flight Checks — Làm trước tiên)
+
+Trên thực tế khi deploy bằng **Azure for Students** và repo nhóm `HieuIPO/du-an-tinh-nguyen`, có **4 rào cản rất hay gặp** cần kiểm tra ngay trước khi viết workflow hay tạo tài nguyên:
+
+| # | Điểm cần kiểm tra thực tế | Cách kiểm tra nhanh | Phương án xử lý nếu bị chặn |
+|---|---|---|---|
+| **1** | **Quyền mở `Settings -> Secrets` trên repo `HieuIPO/du-an-tinh-nguyen`** | Mở GitHub repo xem có thấy tab **Settings** không (vì chủ repo là `HieuIPO`). | Nếu bạn không có quyền Admin: gửi danh sách Secrets (hoặc ngồi cùng Hiếu nhập trực tiếp) để Hiếu thêm vào GitHub Secrets; tuyệt đối không gửi Private Key qua tin nhắn công khai. |
+| **2** | **Vùng (Region) được phép tạo trên Azure for Students** | Chạy `az policy assignment list -o table` hoặc thử tạo thử RG ở `southeastasia` / `eastasia`. | Nhiều tài khoản Azure for Students chỉ cho phép 5 vùng cố định (hay gặp lỗi `RequestDisallowedByAzure`). Dùng đúng 1 vùng được phép chung cho cả SQL, Storage và Container Apps để tránh phí truyền dữ liệu liên vùng. |
+| **3** | **Quyền tạo App Registration (OIDC) trong Entra ID trường học** | Chạy `az ad app list --top 1` sau khi `az login`. | Nếu tenant trường học khóa tạo App Registration/Service Principal: vẫn dùng GitHub Actions để build & push Docker lên `ghcr.io`, còn bước update revision Azure chạy bằng `az containerapp update` từ máy có `az login` (hoặc tạo Service Principal nếu được phép). |
+| **4** | **Tag Docker `.NET 11` trên MCR & QuestPDF trên Linux** | Chạy `docker build -f backend/Dockerfile .` và `docker build -f frontend/Dockerfile ./frontend` kiểm chứng thực tế trước khi đẩy lên CI. | Nếu tag `11.0.100` / `11.0.0` khác với tag thực tế trên `mcr.microsoft.com`, chỉnh về tag `11.0` đã xác minh. Nếu QuestPDF thiếu thư viện native Linux (`libfontconfig1`), bổ sung cài trong stage `runtime` của `backend/Dockerfile`. |
+
+---
+
+## 2. Kiến trúc triển khai thực tế & Dự toán chi phí
 
 ```mermaid
 flowchart LR
-    DEV["Push lên nhánh main"] --> GHA["GitHub Actions CI/CD"]
-    GHA -->|"1. Test BE + FE"| TEST["xUnit + ESLint/Typecheck/Test"]
-    TEST -->|"2. Build & Push Docker"| GHCR["GitHub Container Registry (ghcr.io)"]
-    TEST -->|"3. EF Core Migrate"| AZSQL[("Azure SQL Database\n(VolunteerPortalDb)")]
-    GHCR -->|"4. Deploy revision"| ACA_ENV
+    PUSH["Push lên nhánh main"] --> GHA["GitHub Actions CI/CD"]
+    GHA -->|"1. Verify BE + FE"| CI["dotnet test + lint/typecheck/test/build"]
+    CI -->|"2. Build & Push Docker"| GHCR["GitHub Container Registry (ghcr.io)\nMIỄN PHÍ"]
+    CI -->|"3. EF Core Migrate"| AZSQL[("Azure SQL Database\n(VolunteerPortalDb)")]
+    GHCR -->|"4. Update Container Apps"| ACA_ENV
 
-    subgraph AZURE["Azure Resource Group: rg-tinh-nguyen-sv (southeastasia)"]
+    subgraph AZURE["Azure RG mới: rg-tinh-nguyen-sv (1 Region duy nhất)"]
         subgraph ACA_ENV["Azure Container Apps Environment (Consumption)"]
-            FE["ca-volunteer-web\nNext.js 16.5.0 (:3000)\nHTTPS External"]
-            BE["ca-volunteer-api\n.NET 11 Monolith (:8080)\nHTTPS External/Internal"]
+            FE["ca-volunteer-web\nNext.js 16.5.0 (:3000)\nHTTPS External · min=0"]
+            BE["ca-volunteer-api\n.NET 11 Monolith (:8080)\nHTTPS External · min=0"]
         end
-        FILES[("Azure Files\n(activity-covers -> /app/.uploads)")]
+        FILES[("Azure Files Share\n(activity-covers -> /app/.uploads)")]
         LAW["Log Analytics Workspace"]
     end
 
-    USER["Trình duyệt PC & Camera Mobile (HTTPS)"] --> FE
-    FE -->|"BFF + HttpOnly Cookie"| BE
-    FE <-->|"Lưu ảnh bìa bền vững"| FILES
+    USER["PC (BTC) & Camera Mobile (SV)\nHTTPS tự cấp, không cần cloudflared"] --> FE
+    FE -->|"Server BFF + HttpOnly Cookie"| BE
+    FE <-->|"Ảnh bìa bền vững"| FILES
     BE <-->|"TLS Encrypt=True"| AZSQL
-    BE <-->|"Nethereum JSON-RPC (id + sha256)"| SEPOLIA["Ethereum Sepolia Testnet\n0xb0FF2C55...B483"]
+    BE <-->|"Nethereum JSON-RPC (id + sha256)"| SEPOLIA["Ethereum Sepolia\n0xb0FF2C55...B483"]
 ```
 
-### Dự toán chi phí ước tính trên Azure for Students (ngân sách ~\$90)
+### Dự toán chi phí thực tế (trên quỹ ~\$90)
 
-| Tài nguyên Azure | Tên đề xuất | Gói / SKU | Chi phí ước tính/tháng | Ghi chú tối ưu |
+| Tài nguyên | Tên gợi ý *(gắn hậu tố duy nhất toàn cầu)* | Gói / SKU | Ước tính/tháng | Ghi chú thực tế |
 |---|---|---|---:|---|
-| **Resource Group** | `rg-tinh-nguyen-sv` | — | \$0 | Tách biệt hoàn toàn với tài nguyên `nhom7` cũ |
-| **Container Registry** | `ghcr.io/<owner>/*` | GitHub Packages | **\$0** | Tiết kiệm ~\$5/tháng so với ACR Basic |
-| **Azure Container Apps** | `ca-volunteer-api`, `ca-volunteer-web` | Consumption (`min-replicas 0`) | **\$0 – \$1** | Miễn phí 180k vCPU-s, 360k GiB-s, 2M req/tháng |
-| **Azure SQL Database** | `sql-tinh-nguyen-sv` / `VolunteerPortalDb` | Basic (5 DTU, 2 GB) | **~\$5** | Kiểm tra thêm Azure SQL Free Offer nếu còn suất |
-| **Azure Storage (Files)** | `sttinhnguyensv` (`activity-covers`) | Standard LRS (Hot) | **< \$0.5** | Mount vào `/app/.uploads` giữ ảnh bìa bền vững |
-| **Log Analytics** | `law-tinh-nguyen-sv` | Pay-as-you-go | **\$0** | Miễn phí 5 GB log đầu tiên/tháng |
-| **Tổng cộng** | | | **~\$5.5 – \$6.5/tháng** | Chạy cả kỳ học vẫn dư > \$75 |
+| **Resource Group** | `rg-tinh-nguyen-sv` | — | \$0 | Tách biệt hoàn toàn với tài nguyên `nhom7` |
+| **Container Registry** | `ghcr.io/hieuipo/volunteer-api` & `volunteer-web` | GitHub Packages | **\$0** | Tiết kiệm ~\$5/tháng so với ACR Basic |
+| **Container Apps** | `ca-volunteer-api`, `ca-volunteer-web` | Consumption (`min-replicas 0`, `max-replicas 2`) | **\$0 – \$1** | Free grant 180k vCPU-s, 360k GiB-s, 2M req/tháng *(cold start 3–6s khi ngủ)* |
+| **Azure SQL Database** | `sql-tinhnguyen-hau26` / `VolunteerPortalDb` | Basic (5 DTU, 2 GB) | **~\$5** | Do subscription đã có `CloudServiceDb`, dự trù dùng Basic cho chắc chắn |
+| **Azure Storage (Files)** | `sttinhnguyenhau26` (`activity-covers`, 5 GB) | Standard LRS | **< \$0.5** | Mount vào `/app/.uploads` của `ca-volunteer-web` |
+| **Log Analytics** | `law-tinh-nguyen-sv` | Pay-as-you-go | **\$0** | Miễn phí 5 GB đầu tiên/tháng |
+| **Tổng cộng** | | | **~\$5.5 – \$6.5/tháng** | An toàn tuyệt đối với quỹ ~\$90 |
 
 ---
 
-## 2. Các vấn đề kỹ thuật trong mã nguồn cần xử lý trước khi Deploy
+## 3. Các chỉnh sửa mã nguồn tối thiểu cần làm trước khi Deploy (Chưa thực hiện)
 
-Qua rà soát trực tiếp codebase hiện tại, cần xử lý 5 điểm kỹ thuật sau trước khi chạy CD lên Azure:
+Chỉ chỉnh đúng **4 chỗ thực sự cần thiết** (không sửa lan man logic nghiệp vụ đang chạy xanh):
 
-1. **Hợp nhất nhánh `member/hau-backend` vào `main`:**
-   - Đảm bảo `main` chứa toàn bộ phần Blockchain Sepolia (`Nethereum.Web3`, `SepoliaCertificateAnchor.cs`, Migration `20261219051624_AddCertificateBlockchainAnchor`, API `/anchor` & `/verify`, UI `/xac-minh-chung-nhan`, nút **Ký số Sepolia** ở `organizer-reports.tsx` và **Xác minh Blockchain** ở `student-history.tsx`).
-2. **Sửa lỗi đường dẫn trong `.github/workflows/backend.yml`:**
-   - Hiện file đang chạy `dotnet restore/build/test Volunteer.slnx` ở root repo, nhưng file solution nằm tại **`backend/Volunteer.slnx`**.
-   - Bổ sung bộ lọc `--filter "Category!=SqlServer&FullyQualifiedName!~SqlServerIntegrationTests&FullyQualifiedName!~ActivityDeletionSqlTests"` để CI không fail ở test opt-in Docker SQL.
-3. **Kiểm tra `backend/Dockerfile` & khả năng chạy QuestPDF trên Linux:**
-   - Xác minh tag `mcr.microsoft.com/dotnet/sdk:11.0.100` và `mcr.microsoft.com/dotnet/aspnet:11.0.0` (hoặc `11.0`) hoạt động ổn định trên GitHub Actions `ubuntu-latest`.
-   - Kiểm tra chạy render PDF mẫu bằng QuestPDF trong container Linux (nếu image runtime thiếu thư viện font/native như `libfontconfig1`, bổ sung bước cài gọn trong `backend/Dockerfile`).
-4. **Cơ chế Migration & Seed dữ liệu trên môi trường `Production`:**
-   - `backend/WebAPI/Program.cs` (dòng 192) đang bọc `if (!app.Environment.IsProduction())` nên ở `Production`, ứng dụng **không tự chạy `MigrateAsync()` và không tự chạy `VolunteerDbSeeder`**.
-   - **Giải pháp chuẩn:**
-     - **Migration:** GitHub Actions chạy `dotnet tool restore` rồi áp migration lên Azure SQL (`dotnet tool run dotnet-ef database update`) trước khi cập nhật Container App.
-     - **Seed dữ liệu ban đầu (chạy 1 lần):** Bổ sung tùy chọn dòng lệnh/flag khởi tạo an toàn (ví dụ `dotnet Volunteer.WebAPI.dll --seed-if-empty` hoặc bật tạm `Database__AutoMigrateAndSeed=true` ở môi trường `Staging` lần đầu rồi chuyển hẳn sang `Production`), chỉ seed khi bảng `Organizations` còn trống để không bao giờ ghi đè dữ liệu thật.
-5. **Đồng nhất biến môi trường Production & Quyền ghi Azure Files:**
-   - Đồng nhất `Jwt__Audience=Volunteer.Frontend` (khớp `appsettings.json`).
-   - Trên `ca-volunteer-web`, khi mount Azure Files Share `activity-covers` vào `/app/.uploads`, đảm bảo quyền ghi cho user `node` (`UID 1000`, `dir_mode=0777,file_mode=0777` hoặc cấu hình SMB mount của Azure Container Apps).
+1. **Hỗ trợ Seed dữ liệu ban đầu an toàn 1 lần trên Production ([Program.cs](file:///d:/QLDAvaCNW/du-an-tinh-nguyen/backend/WebAPI/Program.cs)):**
+   - Hiện `Program.cs` dòng 192 chặn `AutoMigrateAndSeed` khi `ASPNETCORE_ENVIRONMENT=Production`.
+   - Bổ sung 1 nhánh CLI gọn (`if (args.Contains("--seed-if-empty"))`) để chạy `VolunteerDbSeeder.SeedAsync` **chỉ khi bảng `Organizations` còn trống**, sau đó thoát với mã `0`. Nhờ vậy không phải đổi `ASPNETCORE_ENVIRONMENT` sang `Staging` rồi đổi lại `Production`.
+2. **Kiểm tra & tối ưu 2 file Docker:**
+   - [backend/Dockerfile](file:///d:/QLDAvaCNW/du-an-tinh-nguyen/backend/Dockerfile): Xác minh tag `.NET 11` pull được thật và kiểm tra QuestPDF render PDF tiếng Việt trên Linux container (cài thêm `libfontconfig1` nếu thiếu).
+   - [frontend/Dockerfile](file:///d:/QLDAvaCNW/du-an-tinh-nguyen/frontend/Dockerfile): Kiểm tra quyền ghi vào `/app/.uploads` khi mount Azure Files với user `node` (`UID 1000`). *(Tùy chọn tối ưu dung lượng image sau: dùng `output: "standalone"` trong `next.config.ts` để giảm thời gian pull & cold-start trên Container Apps).*
+3. **Đồng bộ filter test trong [.github/workflows/backend.yml](file:///d:/QLDAvaCNW/du-an-tinh-nguyen/.github/workflows/backend.yml):**
+   - Giữ nguyên đường dẫn `Volunteer.slnx` (đã tồn tại ở root repo).
+   - Xác nhận filter `Category!=SqlServer&FullyQualifiedName!~SqlServerIntegrationTests` tự động bỏ qua cả `ActivityDeletionSqlTests` (vì class đó đã có `[Trait("Category", "SqlServer")]`).
+4. **Tạo mới workflow triển khai `.github/workflows/deploy-azure.yml`:**
+   - Chạy tự động khi push lên `main` (hoặc bấm tay `workflow_dispatch`).
 
 ---
 
-## 3. Kế hoạch triển khai chi tiết (6 Giai đoạn)
+## 4. Lộ trình thực hiện tuần tự (5 Giai đoạn)
 
-### Giai đoạn 1: Chuẩn hóa Mã nguồn & Kiểm thử Docker cục bộ
-- [ ] Merge `member/hau-backend` vào `main` (hoặc tạo PR để nhóm trưởng duyệt merge).
-- [ ] Sửa `.github/workflows/backend.yml` trỏ đúng `backend/Volunteer.slnx` và cập nhật bộ lọc test.
-- [ ] Cập nhật `backend/WebAPI/Program.cs` (nếu cần hỗ trợ seed 1 lần có kiểm soát `--seed-if-empty`) và kiểm tra `backend/Dockerfile` + `frontend/Dockerfile` build sạch trên Linux container (kiểm tra cả render PDF QuestPDF).
-- [ ] Kiểm tra lại toàn bộ test: Backend `89/89 PASS`, Frontend `lint` + `typecheck` + `97/97 PASS` + `build`.
+### Giai đoạn 1: Kiểm chứng Pre-flight & Build Docker cục bộ
+- [ ] Kiểm tra 4 mục Pre-flight ở Mục 1 (quyền GitHub Settings trên `HieuIPO/du-an-tinh-nguyen`, vùng được phép trên `Azure for Students`, quyền tạo OIDC/SP trong Entra ID, và Docker build cục bộ).
+- [ ] Chốt 1 vùng Azure duy nhất: **`eastasia`** (đã xác minh).
+- [ ] Hoàn thiện 2 chỉnh sửa nhỏ ở Mục 3 (`--seed-if-empty` và xác minh 2 Dockerfile), chạy lại `91/91` Backend test + `97/97` Frontend test.
 
----
-
-### Giai đoạn 2: Khởi tạo Hạ tầng Azure (Thực hiện 1 lần qua Azure CLI)
-
-Tất cả tài nguyên tạo mới trong **`rg-tinh-nguyen-sv`** tại vùng **`southeastasia`**:
-
-1. **Đăng nhập & xác nhận đúng Subscription `Azure for Students`:**
+### Giai đoạn 2: Dựng Hạ tầng Azure (Thực hiện 1 lần bằng Azure CLI)
+1. **Tạo Resource Group mới:**
    ```powershell
    az login
-   az account show --query "{name:name, id:id}" -o table
-   az group create --name rg-tinh-nguyen-sv --location southeastasia
+   az group create -n rg-tinh-nguyen-sv -l eastasia
    ```
 2. **Tạo Azure SQL Server & Database `VolunteerPortalDb` (Basic):**
-   ```powershell
-   az sql server create -g rg-tinh-nguyen-sv -l southeastasia -n sql-tinh-nguyen-sv -u sqladminuser -p "<MAT_KHAU_MANH>"
-   az sql db create -g rg-tinh-nguyen-sv -s sql-tinh-nguyen-sv -n VolunteerPortalDb --edition Basic
-   az sql server firewall-rule create -g rg-tinh-nguyen-sv -s sql-tinh-nguyen-sv -n AllowAzureServices --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0
-   ```
-3. **Tạo Azure Storage Account & File Share cho `/app/.uploads`:**
-   ```powershell
-   az storage account create -g rg-tinh-nguyen-sv -n sttinhnguyensv -l southeastasia --sku Standard_LRS
-   az storage share-rm create -g rg-tinh-nguyen-sv --storage-account sttinhnguyensv --name activity-covers --quota 5
-   ```
-4. **Tạo Log Analytics Workspace & Container Apps Environment:**
-   ```powershell
-   az extension add --name containerapp --upgrade
-   az monitor log-analytics workspace create -g rg-tinh-nguyen-sv -n law-tinh-nguyen-sv -l southeastasia
-   az containerapp env create -g rg-tinh-nguyen-sv -n cae-tinh-nguyen-sv -l southeastasia
-   ```
-   - Gắn Azure Files Share `activity-covers` vào Environment `cae-tinh-nguyen-sv` (`az containerapp env storage set ... --storage-name uploads-share --access-mode ReadWrite`).
-5. **Tạo 2 Container Apps (`ca-volunteer-api` & `ca-volunteer-web`):**
-   - `ca-volunteer-api`: cổng `8080`, `min-replicas 0`, `max-replicas 2`, bật HTTPS external ingress, cấu hình Health Probes (`/health/live`, `/health/ready`) và Secrets (`sql-conn`, `jwt-key`, `blockchain-private-key`).
-   - `ca-volunteer-web`: cổng `3000`, `min-replicas 0`, `max-replicas 2`, bật HTTPS external ingress, mount volume `uploads-share` vào `/app/.uploads`, cấu hình `DATA_MODE=api`, `DOTNET_API_URL=https://<FQDN-api>`, `APP_ORIGIN=https://<FQDN-web>`.
-   - Quay lại cập nhật `Cors__AllowedOrigins__0=https://<FQDN-web>` trên `ca-volunteer-api`.
+   - Tạo server `sql-tinhnguyen-hau26` + DB `VolunteerPortalDb` (`--edition Basic`).
+   - Mở rule `AllowAzureServices` (`0.0.0.0` – `0.0.0.0`).
+   - Chuỗi kết nối chuẩn TLS:
+     `Server=tcp:sql-tinhnguyen-hau26.database.windows.net,1433;Initial Catalog=VolunteerPortalDb;User ID=<admin>;Password=<pass>;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;`
+3. **Tạo Azure Storage Account & Azure Files Share (`activity-covers`):**
+   - Tạo Storage Account `sttinhnguyenhau26` (`Standard_LRS`) + File Share `activity-covers` (`5 GB`).
+4. **Tạo Container Apps Environment & Gắn Azure Files:**
+   - Tạo Log Analytics `law-tinh-nguyen-sv` + Environment `cae-tinh-nguyen-sv`.
+   - Gắn File Share `activity-covers` vào Environment với tên `uploads-share` (`ReadWrite`).
+5. **Tạo 2 Container Apps ban đầu (sau khi có image đầu tiên trên `ghcr.io`):**
+   - **`ca-volunteer-api`** (port `8080`, `min-replicas 0`, `max-replicas 2`, HTTPS external):
+     - Secrets: `sql-conn`, `jwt-key` (>= 32 byte), `blockchain-private-key` (ví Sepolia test).
+     - Env vars:
+       - `ASPNETCORE_ENVIRONMENT=Production`
+       - `ASPNETCORE_HTTP_PORTS=8080`
+       - `DOTNET_RUNNING_IN_CONTAINER=true`
+       - `ConnectionStrings__DefaultConnection=secretref:sql-conn`
+       - `Jwt__Issuer=Volunteer.WebAPI`
+       - `Jwt__Audience=Volunteer.Frontend`
+       - `Jwt__SigningKey=secretref:jwt-key`
+       - `Database__AutoMigrateAndSeed=false`
+       - `Blockchain__Mode=Sepolia`
+       - `Blockchain__Network=sepolia`
+       - `Blockchain__ChainId=11155111`
+       - `Blockchain__RpcUrl=https://ethereum-sepolia-rpc.publicnode.com`
+       - `Blockchain__ContractAddress=0xb0FF2C55312F6278ae33d422F27FC050D517B483`
+       - `Blockchain__PrivateKey=secretref:blockchain-private-key`
+     - Health Probes: Liveness `GET /health/live`, Readiness `GET /health/ready` (cổng `8080`).
+   - **`ca-volunteer-web`** (port `3000`, `min-replicas 0`, `max-replicas 2`, HTTPS external):
+     - Mount volume `uploads-share` vào `/app/.uploads`.
+     - Env vars: `NODE_ENV=production`, `DATA_MODE=api`, `PORT=3000`, `DOTNET_API_URL=https://<FQDN-api>`, `APP_ORIGIN=https://<FQDN-web>`.
+   - Cập nhật lại `Cors__AllowedOrigins__0=https://<FQDN-web>` trên `ca-volunteer-api`.
 
----
+### Giai đoạn 3: Kết nối GitHub Actions CI/CD & Secrets
+- **Khai báo GitHub Secrets** (chỉ lưu ở `Settings -> Secrets and variables -> Actions`):
+  - Nhóm xác thực Azure: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` *(OIDC — quyền Contributor chỉ trong `rg-tinh-nguyen-sv`)* **hoặc** `AZURE_CREDENTIALS` *(nếu dùng Service Principal)*.
+  - Nhóm ứng dụng & DB: `AZURE_SQL_CONNECTION_STRING`, `JWT_SIGNING_KEY`, `BLOCKCHAIN_PRIVATE_KEY` *(chỉ dùng ví test Sepolia, tuyệt đối không dùng ví Mainnet)*.
+  - Nhóm kéo image (nếu package GHCR để private): `GHCR_PULL_TOKEN` (`read:packages`).
+- **Luồng `.github/workflows/deploy-azure.yml`:**
+  1. `verify`: Chạy lại test Backend + Frontend (`lint`, `typecheck`, `test`, `build`).
+  2. `build-and-push`: Build 2 Docker image và đẩy lên `ghcr.io` theo tag `sha-<short_sha>` và `latest`.
+  3. `migrate-db`: Mở tạm firewall IP của GitHub runner trên `sql-tinhnguyen-hau26` -> chạy `dotnet tool restore` + `dotnet tool run dotnet-ef database update` -> **luôn xóa rule IP tạm ở bước `if: always()`**.
+  4. `deploy`: Cập nhật revision mới cho `ca-volunteer-api` và `ca-volunteer-web` -> chạy Smoke Test kiểm tra `GET /health/ready` (`200`) và `GET /dang-nhap` (`200`).
 
-### Giai đoạn 3: Cấu hình Xác thực GitHub Actions -> Azure & GitHub Secrets
+### Giai đoạn 4: Seed dữ liệu ban đầu & Nghiệm thu E2E thật trên HTTPS Azure
+Chạy seed tài khoản BTC/SV mẫu 1 lần đầu trên `VolunteerPortalDb`, sau đó kiểm chứng đầy đủ trên tên miền `https://<FQDN-web>` (chụp ảnh nộp báo cáo):
 
-1. **Tạo xác thực OIDC (Federated Credentials — ưu tiên, không lưu mật khẩu lâu dài) hoặc Service Principal scoped riêng trong `rg-tinh-nguyen-sv`:**
-   - Tạo App Registration trong Microsoft Entra ID -> gán quyền **Contributor** chỉ trên phạm vi Resource Group `/subscriptions/<SUB_ID>/resourceGroups/rg-tinh-nguyen-sv` (nguyên tắc quyền tối thiểu, không đụng các RG khác).
-   - Thêm Federated Credential khớp repo `HieuIPO/du-an-tinh-nguyen`, branch `main`.
-2. **Khai báo GitHub Repository Secrets (Settings -> Secrets and variables -> Actions):**
+- [ ] **HTTPS & Health:** `https://<FQDN-api>/health/ready` trả `200 OK`; truy cập `http://` tự chuyển sang `https://`.
+- [ ] **Cold start:** Chờ container ngủ (sau ~10 phút không có traffic), mở lại trang xác nhận tự khởi động lại bình thường trong 3–6 giây.
+- [ ] **Azure Files `/app/.uploads`:** BTC tạo hoạt động có **upload ảnh bìa**, restart revision của `ca-volunteer-web`, F5 xác nhận ảnh bìa vẫn còn.
+- [ ] **Camera QR thật trên Mobile Android (không cần Cloudflare Tunnel):** Mở thẳng `https://<FQDN-web>` bằng Google Chrome Android -> SV bật camera quét QR từ màn hình BTC -> chuyển `Có mặt`.
+- [ ] **Chốt giờ & Excel 3 sheet:** Chốt hoạt động -> tải `.xlsx` kiểm tra đủ `TongQuan`, `DanhSachSinhVien`, `ThongKeKhoa` và chữ tiếng Việt.
+- [ ] **PDF Chứng nhận tiếng Việt trên Linux:** BTC bấm **Cấp phiếu** -> tải PDF kiểm tra font `NotoSerif`/`NotoSans` không lỗi dấu tiếng Việt.
+- [ ] **Blockchain Sepolia & Xác minh 0 PII:** BTC bấm **Ký số Sepolia** -> SV tải PDF & bấm **Xác minh Blockchain** -> xác nhận **"✅ Hợp lệ & Đã xác thực trên Ethereum Sepolia"** + mở `TxHash` trên `sepolia.etherscan.io`.
+- [ ] **Kiểm tra Log không lộ Secret:** Xem `az containerapp logs show` xác nhận không có Private Key, JWT hay SQL password.
 
-| Tên Secret | Nội dung | Dùng ở bước nào |
-|---|---|---|
-| `AZURE_CLIENT_ID` | Application (client) ID của App Registration | `azure/login@v2` (OIDC) |
-| `AZURE_TENANT_ID` | Directory (tenant) ID | `azure/login@v2` (OIDC) |
-| `AZURE_SUBSCRIPTION_ID` | ID subscription Azure for Students | `azure/login@v2` (OIDC) |
-| `AZURE_SQL_CONNECTION_STRING` | Chuỗi kết nối TLS (`Encrypt=True;TrustServerCertificate=False`) | EF Core Migration & Secret API |
-| `JWT_SIGNING_KEY` | Chuỗi ngẫu nhiên >= 32 byte | Secret `jwt-key` của `ca-volunteer-api` |
-| `BLOCKCHAIN_PRIVATE_KEY` | Private Key ví Sepolia của bạn | Secret `blockchain-private-key` của `ca-volunteer-api` |
-| `GHCR_PULL_TOKEN` *(nếu repo private)* | Personal Access Token `read:packages` | Cho Container Apps pull image từ `ghcr.io` |
-
-> **Lưu ý bảo mật:** Không bao giờ đưa bất kỳ Secret nào vào file workflow, `Dockerfile`, `appsettings.json` hay log console.
-
----
-
-### Giai đoạn 4: Xây dựng Pipeline CI/CD (`.github/workflows/deploy-azure.yml`)
-
-Luồng tự động hóa khi push lên `main` (hoặc chạy thủ công `workflow_dispatch`):
-
-1. **Job `verify`:** Chạy test Backend (`backend/Volunteer.slnx`) và Frontend (`lint`, `typecheck`, `test`, `build`). Nếu fail -> dừng toàn bộ pipeline.
-2. **Job `build-and-push`:**
-   - Đăng nhập `ghcr.io` bằng `GITHUB_TOKEN`.
-   - Build & push 2 Docker image gắn tag `sha-<short_sha>` và `latest`:
-     - `ghcr.io/<owner>/volunteer-api:sha-<commit>` (từ `backend/Dockerfile`, context `.`)
-     - `ghcr.io/<owner>/volunteer-web:sha-<commit>` (từ `frontend/Dockerfile`, context `./frontend`)
-3. **Job `migrate-database`:**
-   - Đăng nhập Azure bằng OIDC -> mở tạm firewall IP runner GitHub Actions trên `sql-tinh-nguyen-sv` -> chạy `dotnet tool restore` + `dotnet tool run dotnet-ef database update` -> **luôn xóa rule IP tạm ở bước `if: always()`**.
-4. **Job `deploy-container-apps`:**
-   - Cập nhật `ca-volunteer-api` sang image `volunteer-api:sha-<commit>`.
-   - Cập nhật `ca-volunteer-web` sang image `volunteer-web:sha-<commit>`.
-   - Chạy **Smoke Test** tự động gọi `GET https://<FQDN-api>/health/ready` và `GET https://<FQDN-web>/dang-nhap` xác nhận `200 OK`.
-
----
-
-### Giai đoạn 5: Seed dữ liệu ban đầu & Nghiệm thu E2E trên HTTPS Azure
-
-Sau lần deploy đầu tiên thành công, thực hiện checklist nghiệm thu thật trên tên miền `https://<FQDN-web>` (chụp ảnh nộp báo cáo):
-
-- [ ] **1. Khởi tạo dữ liệu mẫu:** Xác nhận đã tạo xong 2 đơn vị (`Đội TN`, `CLB Cộng đồng`) và tài khoản BTC/SV trên `VolunteerPortalDb`.
-- [ ] **2. Kiểm tra HTTPS & Health:** `/health/live` và `/health/ready` trả `200 OK`; truy cập `http://` tự chuyển sang `https://`.
-- [ ] **3. Kiểm tra lưu trữ bền vững Azure Files (`/app/.uploads`):** BTC tạo hoạt động có **upload ảnh bìa**, khởi động lại revision của `ca-volunteer-web`, tải lại trang xác nhận ảnh bìa vẫn hiển thị bình thường.
-- [ ] **4. Kiểm tra Camera QR thật trên điện thoại Android (không cần Cloudflare Tunnel):** Mở thẳng `https://<FQDN-web>` bằng Google Chrome Android -> SV bật camera quét mã QR từ màn hình máy tính BTC -> cập nhật `Có mặt`.
-- [ ] **5. Kiểm tra Chốt giờ & Xuất Excel 3 sheet:** Đóng QR -> chốt giờ -> tải `.xlsx` xác nhận đủ 3 sheet `TongQuan`, `DanhSachSinhVien`, `ThongKeKhoa` và đúng Unicode tiếng Việt.
-- [ ] **6. Kiểm tra Chứng nhận PDF tiếng Việt trên Linux Container:** BTC bấm **Cấp phiếu** -> tải PDF mở xem xác nhận font `NotoSerif`/`NotoSans` tiếng Việt hiển thị chuẩn, không lỗi chữ.
-- [ ] **7. Kiểm tra Blockchain Sepolia & Xác minh 0 PII:** BTC bấm **Ký số Sepolia** -> SV vào `/sinh-vien/lich-su` bấm **Xác minh Blockchain** -> tải PDF kiểm tra hiện **"✅ Hợp lệ & Đã xác thực trên Ethereum Sepolia"** + mở `TxHash` trên `sepolia.etherscan.io`.
-- [ ] **8. Kiểm tra Log & Bảo mật:** Chạy `az containerapp logs show` xác nhận không lộ JWT, mật khẩu hay Private Key trong log.
-
----
-
-### Giai đoạn 6: Quản trị chi phí & An toàn sau bảo vệ
-
-1. **Thiết lập cảnh báo chi phí (Azure Cost Management -> Budgets):** Tạo Budget mức **\$15/tháng**, gửi email cảnh báo ở mốc 50% (\$7.5) và 80% (\$12).
-2. **Giữ `min-replicas 0` cho cả 2 Container Apps:** Container tự ngủ khi không có người dùng truy cập (cold start ~3–6 giây khi mở lại), giữ chi phí compute gần như \$0.
-3. **Dọn dẹp sau khi bảo vệ môn học xong:** Chỉ cần xóa duy nhất Resource Group `rg-tinh-nguyen-sv` (`az group delete -n rg-tinh-nguyen-sv --yes`) để ngắt toàn bộ chi phí mà **tuyệt đối không ảnh hưởng** tới tài nguyên `nhom7` cũ của bạn.
+### Giai đoạn 5: Bảo vệ ngân sách ~\$90 & Dọn dẹp sau bảo vệ
+1. Tạo **Azure Budget Alert** mức **\$15/tháng** (cảnh báo email tại 50% và 80%) trong **Cost Management -> Budgets**.
+2. Giữ `min-replicas 0` cho cả 2 Container Apps khi không demo (chỉ đổi tạm `min-replicas 1` trong buổi bảo vệ đồ án để web phản hồi tức thì không bị cold start, rồi trả về `0` sau buổi bảo vệ).
+3. Sau khi bảo vệ xong: xóa duy nhất `rg-tinh-nguyen-sv` (`az group delete -n rg-tinh-nguyen-sv --yes`) để dừng toàn bộ chi phí mà **không đụng tới tài nguyên `nhom7` cũ**.

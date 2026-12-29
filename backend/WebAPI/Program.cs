@@ -182,6 +182,32 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+if (args.Contains("--seed-if-empty") || args.Contains("--migrate-and-seed"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    if (args.Contains("--migrate-and-seed") && dbContext.Database.IsRelational())
+    {
+        app.Logger.LogInformation("Applying EF Core migrations (--migrate-and-seed)...");
+        await dbContext.Database.MigrateAsync();
+    }
+
+    if (await dbContext.Organizations.AnyAsync())
+    {
+        app.Logger.LogInformation("Database already contains seeded organizations; skipping VolunteerDbSeeder.");
+    }
+    else
+    {
+        app.Logger.LogInformation("Seeding initial organizations and demo accounts...");
+        var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+        var dateTimeProvider = scope.ServiceProvider.GetRequiredService<IDateTimeProvider>();
+        await VolunteerDbSeeder.SeedAsync(dbContext, passwordHasher, dateTimeProvider);
+        app.Logger.LogInformation("Initial VolunteerDbSeeder completed.");
+    }
+
+    return 0;
+}
+
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())

@@ -1,0 +1,225 @@
+name: Deploy Azure Container Apps
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+concurrency:
+  group: deploy-azure-main
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  AZURE_RESOURCE_GROUP: "rg-tinh-nguyen-sv"
+  API_APP_NAME: "ca-volunteer-api"
+  WEB_APP_NAME: "ca-volunteer-web"
+
+jobs:
+  verify:
+    name: Verify Backend & Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore, build, and test Backend
+        run: |
+          dotnet restore Volunteer.slnx
+          dotnet build Volunteer.slnx -c Release --no-restore
+          dotnet test Volunteer.slnx -c Release --no-build --filter "Category!=SqlServer&FullyQualifiedName!~SqlServerIntegrationTests&FullyQualifiedName!~ActivityDeletionSqlTests"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Lint, typecheck, test, and build Frontend
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+
+  build-and-push:
+    name: Build & Push Docker Images to GHCR
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      short_sha: ${{ steps.vars.outputs.short_sha }}
+      owner_lc: ${{ steps.vars.outputs.owner_lc }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase owner and short SHA
+        id: vars
+        run: |
+          echo "owner_lc=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$(echo '${{ github.sha }}' | cut -c1-7)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push Backend Image (volunteer-api)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner_lc }}/volunteer-api:sha-${{ steps.vars.outputs.short_sha }}
+            ghcr.io/${{ steps.vars.outputs.owner_lc }}/volunteer-api:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=volunteer-api
+          cache-to: type=gha,mode=max,scope=volunteer-api
+
+      - name: Build & Push Frontend Image (volunteer-web)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ steps.vars.outputs.owner_lc }}/volunteer-web:sha-${{ steps.vars.outputs.short_sha }}
+            ghcr.io/${{ steps.vars.outputs.owner_lc }}/volunteer-web:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=volunteer-web
+          cache-to: type=gha,mode=max,scope=volunteer-web
+
+  deploy-azure:
+    name: Migrate Azure SQL & Deploy Container Apps
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check if Azure Secrets are configured
+        id: check_secrets
+        env:
+          CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          SQL_CONN: ${{ secrets.AZURE_SQL_CONNECTION_STRING }}
+          SQL_SERVER: ${{ secrets.AZURE_SQL_SERVER_NAME }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$SQL_CONN" ] || [ -z "$SQL_SERVER" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Chua khai bao du GitHub Secrets Azure (AZURE_CLIENT_ID, AZURE_SQL_CONNECTION_STRING, AZURE_SQL_SERVER_NAME). Bo qua buoc deploy Azure; Docker images da duoc day len ghcr.io thanh cong."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Azure Login via OIDC
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Setup .NET SDK
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Open temporary Azure SQL firewall rule for runner
+        if: steps.check_secrets.outputs.configured == 'true'
+        id: sql_fw
+        run: |
+          RUNNER_IP=$(curl -fsSL https://api.ipify.org)
+          RULE_NAME="gha-migrate-${{ github.run_id }}"
+          echo "rule_name=$RULE_NAME" >> "$GITHUB_OUTPUT"
+          az sql server firewall-rule create \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --server "${{ secrets.AZURE_SQL_SERVER_NAME }}" \
+            --name "$RULE_NAME" \
+            --start-ip-address "$RUNNER_IP" \
+            --end-ip-address "$RUNNER_IP"
+
+      - name: Apply EF Core Migrations & Seed Initial Data if Empty
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+          ConnectionStrings__DefaultConnection: ${{ secrets.AZURE_SQL_CONNECTION_STRING }}
+          Jwt__SigningKey: ${{ secrets.JWT_SIGNING_KEY }}
+        run: |
+          dotnet build backend/WebAPI/Volunteer.WebAPI.csproj -c Release
+          dotnet run --project backend/WebAPI/Volunteer.WebAPI.csproj -c Release --no-build -- --migrate-and-seed
+
+      - name: Remove temporary Azure SQL firewall rule
+        if: always() && steps.sql_fw.outputs.rule_name != ''
+        run: |
+          az sql server firewall-rule delete \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --server "${{ secrets.AZURE_SQL_SERVER_NAME }}" \
+            --name "${{ steps.sql_fw.outputs.rule_name }}" || true
+
+      - name: Update Container Apps Revisions (API & Web)
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          az extension add --name containerapp --upgrade --yes
+          API_IMAGE="ghcr.io/${{ needs.build-and-push.outputs.owner_lc }}/volunteer-api:sha-${{ needs.build-and-push.outputs.short_sha }}"
+          WEB_IMAGE="ghcr.io/${{ needs.build-and-push.outputs.owner_lc }}/volunteer-web:sha-${{ needs.build-and-push.outputs.short_sha }}"
+
+          az containerapp secret set \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$API_APP_NAME" \
+            --secrets \
+              "sql-conn=${{ secrets.AZURE_SQL_CONNECTION_STRING }}" \
+              "jwt-key=${{ secrets.JWT_SIGNING_KEY }}" \
+              "blockchain-private-key=${{ secrets.BLOCKCHAIN_PRIVATE_KEY }}"
+
+          az containerapp update \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$API_APP_NAME" \
+            --image "$API_IMAGE"
+
+          az containerapp update \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$WEB_APP_NAME" \
+            --image "$WEB_IMAGE"
+
+      - name: Smoke Test Live HTTPS Endpoints
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          API_FQDN=$(az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$API_APP_NAME" --query properties.configuration.ingress.fqdn -o tsv)
+          WEB_FQDN=$(az containerapp show -g "$AZURE_RESOURCE_GROUP" -n "$WEB_APP_NAME" --query properties.configuration.ingress.fqdn -o tsv)
+          echo "Testing API readiness: https://$API_FQDN/health/ready"
+          for i in 1 2 3 4 5 6; do
+            if curl -fsSL "https://$API_FQDN/health/ready" >/dev/null; then
+              echo "API is healthy!"
+              break
+            fi
+            sleep 10
+          done
+          curl -fsSL "https://$API_FQDN/health/ready"
+          echo ""
+          echo "Testing Frontend login page: https://$WEB_FQDN/dang-nhap"
+          curl -fsSL -o /dev/null -w "Frontend HTTP Status: %{http_code}\n" "https://$WEB_FQDN/dang-nhap"

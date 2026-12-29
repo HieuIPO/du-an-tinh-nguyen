@@ -23,6 +23,11 @@ RUN dotnet publish backend/WebAPI/Volunteer.WebAPI.csproj \
 FROM mcr.microsoft.com/dotnet/aspnet:11.0.0 AS runtime
 WORKDIR /app
 
+# Cài thư viện font hệ thống cho QuestPDF (libquestpdf_skia.so) trên Linux container
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libfontconfig1 libfreetype6 \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV ASPNETCORE_URLS=http://+:8080 \
     ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_RUNNING_IN_CONTAINER=true
