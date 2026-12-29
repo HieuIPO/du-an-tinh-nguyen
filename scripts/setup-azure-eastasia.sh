@@ -263,6 +263,17 @@ cat > "$FED_JSON" <<EOF
 }
 EOF
 az ad app federated-credential create --id "$OBJ_ID" --parameters @"$FED_JSON" -o none 2>/dev/null || true
+
+cat > "$FED_JSON" <<EOF
+{
+  "name": "github-main-immutable",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "subject": "repo:HieuIPO@253194116/du-an-tinh-nguyen@1482179687:ref:refs/heads/main",
+  "description": "GitHub Actions deploy from main (immutable repo ID)",
+  "audiences": ["api://AzureADTokenExchange"]
+}
+EOF
+az ad app federated-credential create --id "$OBJ_ID" --parameters @"$FED_JSON" -o none 2>/dev/null || true
 rm -f "$FED_JSON"
 
 echo ""
