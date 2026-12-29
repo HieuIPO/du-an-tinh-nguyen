@@ -1,10 +1,13 @@
 # Kế hoạch Triển khai Thực tế (Deploy) — Azure for Students + Docker + GitHub CI/CD
 
 - **Dự án:** Website quản lý và đăng ký hoạt động tình nguyện của sinh viên — Nhóm 2
-- **Trạng thái mã nguồn nền:** Nhánh `main` và `member/hau-backend` đã đồng bộ sạch tại commit **`7c29144`** (Backend **91/91 PASS**, Frontend **97/97 PASS**, `lint` / `typecheck` / `build` PASS, **0 migration drift**).
-- **Ngân sách:** Tài khoản **Azure for Students** còn ~**\$90** (tối ưu chi phí vận hành thực tế **~\$5.5 – \$7/tháng**).
+- **Link Web Production (HTTPS — PC & Mobile QR):** https://ca-volunteer-web.proudbay-bc3dc150.eastasia.azurecontainerapps.io
+- **Link API Production (HTTPS):** https://ca-volunteer-api.proudbay-bc3dc150.eastasia.azurecontainerapps.io
+- **Trạng thái mã nguồn nền:** Nhánh `main` và `member/hau-backend` đã đồng bộ sạch (Backend **91/91 PASS**, Frontend **97/97 PASS**, `lint` / `typecheck` / `build` PASS, **0 migration drift**).
+- **Ngân sách:** Tài khoản **Azure for Students** còn ~**\$90** (tối ưu chi phí vận hành thực tế **~\$5.5 – \$6.5/tháng**).
 - **Vùng Azure đã xác minh (Pre-flight):** **`eastasia`** (Hồng Kông — nằm trong 5 vùng được phép của subscription `Azure for Students`: `eastasia`, `indonesiacentral`, `japaneast`, `koreacentral`, `indiasouthcentral`; `southeastasia` không được phép).
-- **Quyền GitHub:** Đã xác minh có nút **`New repository secret`** trên `HieuIPO/du-an-tinh-nguyen`.
+- **Lưu trữ ảnh bìa trên ACA Express:** Do policy của `Azure for Students` bắt buộc Container Apps Environment chạy ở chế độ **ACA Express** (không hỗ trợ SMB Azure Files mount), ảnh bìa được lưu bền vững qua **Azure Blob Storage (`sttinhnguyenhau26/activity-covers`)** bằng Container SAS Secret (`AZURE_BLOB_SAS_URL`).
+- **Quyền GitHub:** Đã cấu hình đầy đủ **7 GitHub Repository Secrets** + Entra ID OIDC (`gha-oidc-tinh-nguyen-sv`) trên `HieuIPO/du-an-tinh-nguyen`.
 
 ---
 

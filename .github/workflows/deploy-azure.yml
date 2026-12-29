@@ -188,7 +188,7 @@ jobs:
       - name: Update Container Apps Revisions (API & Web)
         if: steps.check_secrets.outputs.configured == 'true'
         run: |
-          az extension add --name containerapp --upgrade --yes
+          az extension add --name containerapp --upgrade --yes --allow-preview true || true
           API_IMAGE="ghcr.io/${{ needs.build-and-push.outputs.owner_lc }}/volunteer-api:sha-${{ needs.build-and-push.outputs.short_sha }}"
           WEB_IMAGE="ghcr.io/${{ needs.build-and-push.outputs.owner_lc }}/volunteer-web:sha-${{ needs.build-and-push.outputs.short_sha }}"
 
@@ -226,4 +226,11 @@ jobs:
           curl -fsSL "https://$API_FQDN/health/ready"
           echo ""
           echo "Testing Frontend login page: https://$WEB_FQDN/dang-nhap"
-          curl -fsSL -o /dev/null -w "Frontend HTTP Status: %{http_code}\n" "https://$WEB_FQDN/dang-nhap"
+          WEB_STATUS=$(curl -fsSL -o /dev/null -w "%{http_code}" "https://$WEB_FQDN/dang-nhap")
+          echo "Frontend HTTP Status: $WEB_STATUS"
+          {
+            echo "### Azure Container Apps Deployment Summary"
+            echo "- **Frontend HTTPS:** https://$WEB_FQDN"
+            echo "- **Backend API HTTPS:** https://$API_FQDN"
+            echo "- **Commit:** \`${{ needs.build-and-push.outputs.short_sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
