@@ -38,6 +38,16 @@ export async function POST(request: NextRequest) {
       cache: "no-store",
     });
 
+    if (!response.ok) {
+      const problem = (await response.json().catch(() => null)) as { title?: unknown; detail?: unknown } | null;
+      const detail = typeof problem?.detail === "string" && problem.detail.trim() ? problem.detail.trim() : "";
+      const title = typeof problem?.title === "string" && problem.title.trim() ? problem.title.trim() : "";
+      return NextResponse.json(
+        { error: detail || title || "Không thể nhập danh sách sinh viên." },
+        { status: response.status },
+      );
+    }
+
     const data = await parseBackendJson<unknown>(response);
     revalidatePath("/ban-to-chuc/sinh-vien");
     return NextResponse.json(data, { status: 200 });
