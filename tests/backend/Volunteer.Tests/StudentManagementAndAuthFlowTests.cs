@@ -30,8 +30,8 @@ public sealed class StudentManagementAndAuthFlowTests
         var templateBytes = await templateResp.Content.ReadAsByteArrayAsync();
         Assert.True(templateBytes.Length > 100);
 
-        // 3. Import file CSV gồm 2 dòng hợp lệ + 1 dòng trùng MSSV + 1 dòng sai email
-        var csv = """
+        // 3a. Import file CSV có dòng trùng MSSV + dòng sai email -> All-or-Nothing phải từ chối 400 và không tạo tài khoản nào
+        var invalidCsv = """
             MaSinhVien,HoTen,Email,Lop,Khoa,SoDienThoai
             23110001,Nguyễn Văn Hùng,hung.23110001@student.uni.edu.vn,CNTT23A,Công nghệ Thông tin,0912345678
             23110002,Trần Thị Mai,mai.23110002@student.uni.edu.vn,QTKD23B,Quản trị Kinh doanh,0987654321
@@ -39,8 +39,27 @@ public sealed class StudentManagementAndAuthFlowTests
             23110003,Sai Email,khong-hop-le,CNTT23A,CNTT,
             """;
 
+        using (var invalidForm = new MultipartFormDataContent())
+        {
+            var invalidContent = new ByteArrayContent(Encoding.UTF8.GetBytes(invalidCsv));
+            invalidContent.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+            invalidForm.Add(invalidContent, "file", "danh-sach-loi.csv");
+
+            var rejectedResp = await orgClient.PostAsync("/api/v1/students/import", invalidForm);
+            Assert.Equal(HttpStatusCode.BadRequest, rejectedResp.StatusCode);
+            var problemBody = await rejectedResp.Content.ReadAsStringAsync();
+            Assert.Contains("23110001", problemBody);
+        }
+
+        // 3b. Import file CSV sạch gồm 2 dòng hợp lệ -> thành công 200
+        var validCsv = """
+            MaSinhVien,HoTen,Email,Lop,Khoa,SoDienThoai
+            23110001,Nguyễn Văn Hùng,hung.23110001@student.uni.edu.vn,CNTT23A,Công nghệ Thông tin,0912345678
+            23110002,Trần Thị Mai,mai.23110002@student.uni.edu.vn,QTKD23B,Quản trị Kinh doanh,0987654321
+            """;
+
         using var form = new MultipartFormDataContent();
-        var fileContent = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+        var fileContent = new ByteArrayContent(Encoding.UTF8.GetBytes(validCsv));
         fileContent.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
         form.Add(fileContent, "file", "danh-sach.csv");
 
@@ -48,9 +67,9 @@ public sealed class StudentManagementAndAuthFlowTests
         Assert.Equal(HttpStatusCode.OK, importResp.StatusCode);
         var importResult = await importResp.Content.ReadFromJsonAsync<ImportStudentsResult>(JsonOptions);
         Assert.NotNull(importResult);
-        Assert.Equal(4, importResult.TotalRows);
+        Assert.Equal(2, importResult.TotalRows);
         Assert.Equal(2, importResult.CreatedCount);
-        Assert.Equal(2, importResult.FailedCount);
+        Assert.Equal(0, importResult.FailedCount);
 
         // 4. Giả lập 1 email gửi lỗi và 1 email gửi thành công khi gửi hàng loạt lần đầu
         factory.Emails.ShouldFailForEmail = email => email.Contains("mai.23110002", StringComparison.OrdinalIgnoreCase);

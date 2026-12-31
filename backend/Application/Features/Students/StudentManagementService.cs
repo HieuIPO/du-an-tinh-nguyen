@@ -202,6 +202,23 @@ public sealed class StudentManagementService(
             createdUsers.Add(student);
         }
 
+        // Áp dụng cơ chế All-or-Nothing: nếu file có bất kỳ dòng nào trùng MSSV/Email hoặc sai định dạng,
+        // hủy toàn bộ lần nhập (không ghi bản ghi nào vào DB) và trả chi tiết từng dòng lỗi.
+        if (errors.Count > 0)
+        {
+            var preview = string.Join(
+                "; ",
+                errors.Take(5).Select(e =>
+                    $"Dòng {e.RowNumber}" +
+                    (string.IsNullOrWhiteSpace(e.StudentCode) ? "" : $" ({e.StudentCode})") +
+                    $": {e.Reason}"));
+            var suffix = errors.Count > 5 ? $" (và {errors.Count - 5} lỗi khác)" : string.Empty;
+            return Result<ImportStudentsResult>.Failure(
+                ErrorKind.Validation,
+                "Danh sách sinh viên có dòng bị trùng hoặc không hợp lệ.",
+                $"Đã hủy toàn bộ lần nhập vì phát hiện {errors.Count} dòng lỗi — {preview}{suffix}. Vui lòng chỉnh sửa file và tải lại.");
+        }
+
         foreach (var student in createdUsers)
         {
             await userRepository.AddAsync(student, cancellationToken);
@@ -215,8 +232,8 @@ public sealed class StudentManagementService(
         return Result<ImportStudentsResult>.Success(new ImportStudentsResult(
             parseResult.Rows.Count,
             createdUsers.Count,
-            errors.Count,
-            errors));
+            0,
+            []));
     }
 
     public async Task<Result<SendInitialPasswordsResult>> SendInitialPasswordsAsync(

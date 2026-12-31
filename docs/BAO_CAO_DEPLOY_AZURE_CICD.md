@@ -154,6 +154,7 @@ Trong quá trình triển khai thực tế lên **Azure for Students**, nhóm g�
   - `TxHash`: `0x53a8991a08a92efa18e064bd91df0fac6a390c697041622dd429d66fb01dc276`
   - `Block`: `#12447032` | `Contract`: `0xb0FF2C55312F6278ae33d422F27FC050D517B483`
   - Xác nhận hoàn toàn không lộ thông tin cá nhân (0 PII) trên trang công khai.
+- [x] **Import sinh viên & Cấp/Quên mật khẩu qua Gmail SMTP (`smtp.gmail.com:587`):** Đã cấu hình `Smtp__Host=smtp.gmail.com`, `Smtp__Port=587`, `Smtp__EnableSsl=true` và Google App Password 16 ký tự trong Container App Secret `smtp-password` (`secretref:smtp-password`); kiểm chứng gửi thành công email mật khẩu tạm và khôi phục mật khẩu tới hộp thư Gmail thật.
 - [x] **Bảo vệ ngân sách Cloud:** Đã tạo xong **Azure Budget Alert** `budget-tinh-nguyen-15usd` (\$15/tháng, cảnh báo email ở 50% và 80%).
 
 ### 5.2. Ghi chú tối ưu trải nghiệm (Phát hiện trong quá trình test thực tế)
