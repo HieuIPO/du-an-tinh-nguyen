@@ -22,5 +22,6 @@ export async function updateProfile(_previous: { error: string; success: string 
       ? error.message : "Không thể cập nhật hồ sơ lúc này.", success: "" };
   }
   revalidatePath("/sinh-vien/ho-so");
+  revalidatePath("/ban-to-chuc/sinh-vien");
   return { error: "", success: "Đã lưu hồ sơ." };
 }

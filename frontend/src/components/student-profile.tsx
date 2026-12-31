@@ -8,7 +8,6 @@ import type { MyProfile } from "@/types/domain";
 import {
   ArrowLeft,
   Building2,
-  Camera,
   Check,
   CheckCircle2,
   Eye,
@@ -64,12 +63,21 @@ export function StudentProfile({
     ? {
         fullName: apiProfile.fullName,
         studentId: apiProfile.studentCode ?? "Chưa cập nhật",
-        className: apiProfile.className ?? "CNTT23A",
-        faculty: apiProfile.faculty ?? "Công nghệ thông tin",
+        className: apiProfile.className ?? "",
+        faculty: apiProfile.faculty ?? "",
         phone: apiProfile.phoneNumber ?? "",
         email: apiProfile.email,
       }
     : initialProfile;
+
+  const availableClasses =
+    seed.className && !classOptions.includes(seed.className)
+      ? [seed.className, ...classOptions]
+      : classOptions;
+  const availableFaculties =
+    seed.faculty && !facultyOptions.includes(seed.faculty)
+      ? [seed.faculty, ...facultyOptions]
+      : facultyOptions;
 
   const [saved, setSaved] = useState<ProfileData>(seed);
   const [draft, setDraft] = useState<ProfileData>(seed);
@@ -92,7 +100,7 @@ export function StudentProfile({
     if (apiMode) {
       const formData = new FormData();
       formData.set("fullName", draft.fullName);
-      formData.set("phone", draft.phone);
+      formData.set("phoneNumber", draft.phone);
       formData.set("className", draft.className);
       formData.set("faculty", draft.faculty);
       startTransition(async () => {
@@ -146,9 +154,6 @@ export function StudentProfile({
               <div className="profile-avatar-circle" aria-hidden="true">
                 <User size={34} />
               </div>
-              <span className="profile-avatar-cam" aria-hidden="true">
-                <Camera size={12} />
-              </span>
             </div>
             <div className="profile-identity-text">
               <h2>{saved.fullName}</h2>
@@ -180,21 +185,21 @@ export function StudentProfile({
                 <GraduationCap size={15} aria-hidden="true" />
                 Lớp
               </dt>
-              <dd>{saved.className}</dd>
+              <dd>{saved.className || "Chưa cập nhật"}</dd>
             </div>
             <div>
               <dt>
                 <Building2 size={15} aria-hidden="true" />
                 Khoa
               </dt>
-              <dd>{saved.faculty}</dd>
+              <dd>{saved.faculty || "Chưa cập nhật"}</dd>
             </div>
             <div>
               <dt>
                 <Phone size={15} aria-hidden="true" />
                 Số điện thoại
               </dt>
-              <dd>{saved.phone}</dd>
+              <dd>{saved.phone || "Chưa cập nhật"}</dd>
             </div>
             <div>
               <dt>
@@ -261,9 +266,6 @@ export function StudentProfile({
               <div className="profile-avatar-circle" aria-hidden="true">
                 <User size={30} />
               </div>
-              <span className="profile-avatar-cam" aria-hidden="true">
-                <Camera size={11} />
-              </span>
             </div>
             <div>
               <h2>{saved.fullName}</h2>
@@ -310,19 +312,8 @@ export function StudentProfile({
               </label>
 
               <label className="profile-field profile-field-full">
-                <span>
-                  Email <em>*</em>
-                </span>
-                <input
-                  type="email"
-                  required
-                  disabled={mode === "view"}
-                  value={draft.email}
-                  onChange={(e) => {
-                    setDraft((prev) => ({ ...prev, email: e.target.value }));
-                    setShowSavedBanner(false);
-                  }}
-                />
+                <span>Email</span>
+                <input type="email" value={saved.email} disabled readOnly />
               </label>
 
               <label className="profile-field profile-field-student-id">
@@ -342,7 +333,8 @@ export function StudentProfile({
                     setShowSavedBanner(false);
                   }}
                 >
-                  {classOptions.map((opt) => (
+                  <option value="">-- Chọn lớp --</option>
+                  {availableClasses.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
                     </option>
@@ -362,7 +354,8 @@ export function StudentProfile({
                     setShowSavedBanner(false);
                   }}
                 >
-                  {facultyOptions.map((opt) => (
+                  <option value="">-- Chọn khoa --</option>
+                  {availableFaculties.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
                     </option>
