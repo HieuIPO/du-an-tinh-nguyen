@@ -16,6 +16,7 @@ export interface Activity {
   approvedCount: number;
   expectedHours: number;
   status: ActivityStatus;
+  isOwnerOrganization?: boolean;
   coverImageUrl?: string | null;
   cancelReason?: string | null;
 }

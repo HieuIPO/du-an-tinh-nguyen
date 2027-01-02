@@ -17,7 +17,7 @@ export default async function EditActivityPage({
   const api = isApiMode();
   if (!api) return <AdminDataUnavailable title="Chỉnh sửa hoạt động" />;
   const activity = await activityById(id, "organizer");
-  if (!activity) notFound();
+  if (!activity || activity.isOwnerOrganization !== true) notFound();
   const initialNotice = query.created === "1"
     ? query.coverError === "1"
       ? { type: "error" as const, text: "Đã tạo hoạt động thành công, nhưng không thể tải ảnh bìa lên. Bạn có thể tải lại ảnh bên dưới." }

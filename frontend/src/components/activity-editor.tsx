@@ -82,6 +82,9 @@ export function ActivityEditor({ activity, template, apiMode = false, initialNot
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>("");
   const [fileError, setFileError] = useState<string>("");
+  const [capacityValue, setCapacityValue] = useState<string>(seed?.capacity ? String(seed.capacity) : "");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [clientErrorBanner, setClientErrorBanner] = useState<string>("");
 
   const [startsAtValue, setStartsAtValue] = useState(
     activity ? localDateTimeInVietnam(activity.startsAt) : "",
@@ -163,6 +166,87 @@ export function ActivityEditor({ activity, template, apiMode = false, initialNot
     setFileName("");
     setFileError("");
     if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  function clearFieldError(field: string) {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    setClientErrorBanner("");
+  }
+
+  function handleClientValidate(event: React.FormEvent<HTMLFormElement>) {
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const errors: Record<string, string> = {};
+
+    const title = String(data.get("title") ?? "").trim();
+    if (title.length < 3 || title.length > 200) {
+      errors.title = "Tên hoạt động phải dài từ 3 đến 200 ký tự.";
+    }
+    const category = String(data.get("category") ?? "").trim();
+    if (!category) {
+      errors.category = "Vui lòng chọn lĩnh vực hoạt động.";
+    }
+    const capText = capacityValue.trim();
+    const capNum = Number(capText);
+    if (!/^\d+$/.test(capText) || !Number.isSafeInteger(capNum) || capNum < 1 || capNum > 10000) {
+      errors.capacity = "Số lượng tình nguyện viên phải là số nguyên từ 1 đến 10.000.";
+    }
+    const location = String(data.get("location") ?? "").trim();
+    if (!location || location.length > 300) {
+      errors.location = "Vui lòng nhập địa điểm tập trung (tối đa 300 ký tự).";
+    }
+    const startsIso = vietnamDateTimeToIso(startsAtValue.trim());
+    if (!startsIso) {
+      errors.startsAt = "Vui lòng chọn thời gian bắt đầu hợp lệ.";
+    }
+    const deadlineText = String(data.get("registrationDeadline") ?? "").trim();
+    const deadlineIso = vietnamDateTimeToIso(deadlineText);
+    if (!deadlineIso) {
+      errors.registrationDeadline = "Vui lòng chọn hạn đăng ký hợp lệ.";
+    }
+    const hoursText = expectedHoursValue.trim();
+    const hoursNum = Number(hoursText);
+    if (!/^\d+(\.\d+)?$/.test(hoursText) || !Number.isFinite(hoursNum) || hoursNum <= 0 || hoursNum > 999.99) {
+      errors.expectedHours = "Số giờ tình nguyện dự kiến phải lớn hơn 0 và tối đa 999,99.";
+    }
+    const endsIso = vietnamDateTimeToIso(computedEndsAt.trim());
+    if (startsIso && endsIso && deadlineIso && deadlineIso > endsIso) {
+      errors.registrationDeadline = "Hạn đăng ký không được sau thời gian kết thúc hoạt động.";
+    }
+    if (editing && selectedEditStatus === "cancelled" && formCancelReason.trim().length < 5) {
+      errors.cancelReason = "Vui lòng nhập lý do hủy hoạt động (ít nhất 5 ký tự).";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      event.preventDefault();
+      setFieldErrors(errors);
+      setClientErrorBanner("Vui lòng kiểm tra và sửa các mục đang báo đỏ bên trên.");
+      const idMap: Record<string, string> = {
+        title: "editor-title",
+        category: "editor-category",
+        capacity: "editor-capacity",
+        location: "editor-location",
+        startsAt: "editor-start",
+        registrationDeadline: "editor-deadline",
+        expectedHours: "editor-hours",
+        cancelReason: "editor-cancel-reason",
+      };
+      const firstKey = Object.keys(errors)[0];
+      const el = firstKey ? document.getElementById(idMap[firstKey]) : null;
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus();
+      }
+      return;
+    }
+
+    setFieldErrors({});
+    setClientErrorBanner("");
   }
 
   function handleStatusTransition(target: "open" | "closed" | "cancelled") {
@@ -271,32 +355,55 @@ export function ActivityEditor({ activity, template, apiMode = false, initialNot
             minLength={3}
             maxLength={200}
             defaultValue={seed?.title}
-            onChange={(e) => setPreviewTitle(e.target.value)}
+            onChange={(e) => {
+              setPreviewTitle(e.target.value);
+              clearFieldError("title");
+            }}
+            aria-invalid={Boolean(fieldErrors.title)}
+            style={fieldErrors.title ? { borderColor: "#dc2626" } : undefined}
             placeholder="Ví dụ: Chủ nhật xanh tại khuôn viên trường"
           />
+          {fieldErrors.title && <small role="alert" style={{ color: "#dc2626", display: "block", marginTop: 4 }}>{fieldErrors.title}</small>}
         </div>
         <div className="field-grid">
           <div>
             <label htmlFor="editor-category">Lĩnh vực</label>
-            <select id="editor-category" name="category" required defaultValue={seed?.category ?? ""}>
+            <select
+              id="editor-category"
+              name="category"
+              required
+              defaultValue={seed?.category ?? ""}
+              onChange={() => clearFieldError("category")}
+              aria-invalid={Boolean(fieldErrors.category)}
+              style={fieldErrors.category ? { borderColor: "#dc2626" } : undefined}
+            >
               <option value="" disabled>Chọn lĩnh vực</option>
               {["Môi trường", "Cộng đồng", "Giáo dục", "Sức khỏe", "Khác"].map((category) => (
                 <option key={category} value={category}>{category}</option>
               ))}
             </select>
+            {fieldErrors.category && <small role="alert" style={{ color: "#dc2626", display: "block", marginTop: 4 }}>{fieldErrors.category}</small>}
           </div>
           <div>
             <label htmlFor="editor-capacity">Số lượng tình nguyện viên</label>
             <input
               id="editor-capacity"
               name="capacity"
-              type="number"
-              min="1"
-              max="10000"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
               required
-              defaultValue={seed?.capacity}
+              value={capacityValue}
+              onChange={(e) => {
+                const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 5);
+                setCapacityValue(digitsOnly);
+                clearFieldError("capacity");
+              }}
+              aria-invalid={Boolean(fieldErrors.capacity)}
+              style={fieldErrors.capacity ? { borderColor: "#dc2626" } : undefined}
               placeholder="Ví dụ: 50"
             />
+            {fieldErrors.capacity && <small role="alert" style={{ color: "#dc2626", display: "block", marginTop: 4 }}>{fieldErrors.capacity}</small>}
           </div>
         </div>
         <input type="hidden" name="description" value={serializedDescription} />
@@ -356,8 +463,12 @@ export function ActivityEditor({ activity, template, apiMode = false, initialNot
             required
             maxLength={300}
             defaultValue={seed?.location}
+            onChange={() => clearFieldError("location")}
+            aria-invalid={Boolean(fieldErrors.location)}
+            style={fieldErrors.location ? { borderColor: "#dc2626" } : undefined}
             placeholder="Ví dụ: Cổng chính của trường"
           />
+          {fieldErrors.location && <small role="alert" style={{ color: "#dc2626", display: "block", marginTop: 4 }}>{fieldErrors.location}</small>}
         </div>
 
         <input type="hidden" name="endsAt" value={computedEndsAt} />
@@ -371,8 +482,15 @@ export function ActivityEditor({ activity, template, apiMode = false, initialNot
               type="datetime-local"
               required
               value={startsAtValue}
-              onChange={(e) => setStartsAtValue(e.target.value)}
+              onChange={(e) => {
+                setStartsAtValue(e.target.value);
+                clearFieldError("startsAt");
+                clearFieldError("registrationDeadline");
+              }}
+              aria-invalid={Boolean(fieldErrors.startsAt)}
+              style={fieldErrors.startsAt ? { borderColor: "#dc2626" } : undefined}
             />
+            {fieldErrors.startsAt && <small role="alert" style={{ color: "#dc2626", display: "block", marginTop: 4 }}>{fieldErrors.startsAt}</small>}
           </div>
           <div>
             <label htmlFor="editor-deadline">Hạn đăng ký</label>
@@ -382,7 +500,11 @@ export function ActivityEditor({ activity, template, apiMode = false, initialNot
               type="datetime-local"
               required
               defaultValue={activity ? localDateTimeInVietnam(activity.registrationDeadline) : ""}
+              onChange={() => clearFieldError("registrationDeadline")}
+              aria-invalid={Boolean(fieldErrors.registrationDeadline)}
+              style={fieldErrors.registrationDeadline ? { borderColor: "#dc2626" } : undefined}
             />
+            {fieldErrors.registrationDeadline && <small role="alert" style={{ color: "#dc2626", display: "block", marginTop: 4 }}>{fieldErrors.registrationDeadline}</small>}
           </div>
         </div>
         <div>
@@ -390,15 +512,20 @@ export function ActivityEditor({ activity, template, apiMode = false, initialNot
           <input
             id="editor-hours"
             name="expectedHours"
-            type="number"
-            min="0.5"
-            max="999.99"
-            step="0.5"
+            type="text"
+            inputMode="decimal"
             required
             value={expectedHoursValue}
-            onChange={(e) => setExpectedHoursValue(e.target.value)}
-            placeholder="Ví dụ: 4"
+            onChange={(e) => {
+              const sanitized = e.target.value.replace(/[^0-9.]/g, "").replace(/(\..*)\./g, "$1");
+              setExpectedHoursValue(sanitized);
+              clearFieldError("expectedHours");
+            }}
+            aria-invalid={Boolean(fieldErrors.expectedHours)}
+            style={fieldErrors.expectedHours ? { borderColor: "#dc2626" } : undefined}
+            placeholder="Ví dụ: 4 hoặc 2.5"
           />
+          {fieldErrors.expectedHours && <small role="alert" style={{ color: "#dc2626", display: "block", marginTop: 4 }}>{fieldErrors.expectedHours}</small>}
           <small className="editor-field-hint">
             Thời gian kết thúc được tự động ước tính theo số giờ dự kiến; Ban tổ chức sẽ kết thúc &amp; chốt kết quả chính thức tại mục Điểm danh &amp; kết quả.
           </small>
@@ -453,10 +580,10 @@ export function ActivityEditor({ activity, template, apiMode = false, initialNot
         )}
       </div>
 
-      {apiMode && state.error && (
+      {apiMode && (clientErrorBanner || state.error) && (
         <div className="editor-feedback-banner is-error" role="alert">
           <AlertTriangle size={18} aria-hidden="true" />
-          <span>{state.error}</span>
+          <span>{clientErrorBanner || state.error}</span>
         </div>
       )}
       {apiMode && state.success && (
@@ -610,7 +737,7 @@ export function ActivityEditor({ activity, template, apiMode = false, initialNot
             <h2 id="editor-form-title">Thông tin hoạt động</h2>
             <p>{apiMode ? "Cập nhật thông tin chính xác trước khi lưu lên hệ thống." : "Những trường dưới đây chỉ dùng để xem trước giao diện."}</p>
           </div>
-          {apiMode ? <form action={action}>{formFields}</form> : formFields}
+          {apiMode ? <form action={action} noValidate onSubmit={handleClientValidate}>{formFields}</form> : formFields}
         </section>
         <aside className="panel detail-aside editor-aside" aria-labelledby="editor-preview-title">
           {activePreviewSrc && (

@@ -17,6 +17,7 @@ function failed(error: unknown): NoticeResult {
   return { error: error instanceof BackendError && [400, 403, 404].includes(error.status) ? error.message : "Không thể cập nhật thông báo.", success: "" };
 }
 function invalidateInbox() {
+  revalidatePath("/sinh-vien", "layout");
   revalidatePath("/sinh-vien/thong-bao");
   revalidatePath("/ban-to-chuc/thong-bao");
 }

@@ -41,18 +41,18 @@ function invalidate() {
 export async function saveActivity(id: string | null, _previous: ActivityActionResult, form: FormData): Promise<ActivityActionResult> {
   void _previous;
   if (isDemoMode()) return { error: "Bản mẫu không lưu thay đổi.", success: "", timestamp: Date.now() };
-  const token = await authorizedToken();
-  const parsed = parseActivityInput(form);
-  if (!parsed.ok) return { error: parsed.error, success: "", timestamp: Date.now() };
-  const rawCover = form.get("coverImage");
-  const coverFile = rawCover instanceof File && rawCover.size > 0 ? rawCover : null;
-  if (coverFile) {
-    const coverCheck = await validateCoverFile(coverFile);
-    if (!coverCheck.ok) return { error: coverCheck.error, success: "", timestamp: Date.now() };
-  }
   let createdId: string;
   let createCoverError = false;
   try {
+    const token = await authorizedToken();
+    const parsed = parseActivityInput(form);
+    if (!parsed.ok) return { error: parsed.error, success: "", timestamp: Date.now() };
+    const rawCover = form.get("coverImage");
+    const coverFile = rawCover instanceof File && rawCover.size > 0 ? rawCover : null;
+    if (coverFile) {
+      const coverCheck = await validateCoverFile(coverFile);
+      if (!coverCheck.ok) return { error: coverCheck.error, success: "", timestamp: Date.now() };
+    }
     const path = id ? activityDetailPath(id) : "/api/v1/activities";
     const status = String(form.get("status") ?? "").trim();
     const currentStatus = String(form.get("currentStatus") ?? "").trim() as ActivityStatus;
@@ -90,7 +90,18 @@ export async function saveActivity(id: string | null, _previous: ActivityActionR
       revalidatePath(`/ban-to-chuc/hoat-dong/${id}/chinh-sua`);
       return { error: "", success: "Đã lưu thay đổi hoạt động.", timestamp: Date.now() };
     }
-  } catch (error) { return fail(error); }
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "digest" in error &&
+      typeof (error as { digest?: unknown }).digest === "string" &&
+      (error as { digest: string }).digest.startsWith("NEXT_REDIRECT")
+    ) {
+      throw error;
+    }
+    return fail(error);
+  }
   redirect(`/ban-to-chuc/hoat-dong/${createdId}/chinh-sua?created=1${createCoverError ? "&coverError=1" : ""}`);
 }
 export async function changeActivityStatus(
